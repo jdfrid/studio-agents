@@ -50,34 +50,50 @@ export function createCostRecorder(ctx: CostRecorderContext): CostRecorder {
         ...(usageMetadata?.raw ? { usageMetadata: usageMetadata.raw } : {})
       };
 
+      const row = {
+        tenantId: ctx.tenantId,
+        runId: ctx.runId,
+        stageExecutionId: ctx.stageExecutionId,
+        attempt: ctx.attempt,
+        stage: toPrismaStage(ctx.stage),
+        activityType: event.activityType as never,
+        sceneId: event.sceneId ?? null,
+        model: event.model ?? null,
+        startedAt: event.startedAt ?? new Date(),
+        durationMs: event.durationMs ?? null,
+        billedUnits: event.billedUnits,
+        unit: event.unit as never,
+        costUsd,
+        costNis,
+        charged: charged as never,
+        metadata: metadata as object
+      };
       try {
-        await prisma.costEvent.create({
-          data: {
-            tenantId: ctx.tenantId,
-            runId: ctx.runId,
-            stageExecutionId: ctx.stageExecutionId,
-            attempt: ctx.attempt,
-            stage: toPrismaStage(ctx.stage),
-            activityType: event.activityType as never,
-            sceneId: event.sceneId ?? null,
-            model: event.model ?? null,
-            startedAt: event.startedAt ?? new Date(),
-            durationMs: event.durationMs ?? null,
-            billedUnits: event.billedUnits,
-            unit: event.unit as never,
-            costUsd,
-            costNis,
-            charged: charged as never,
-            metadata: metadata as object
-          }
-        });
+        await prisma.costEvent.create({ data: row });
       } catch (error) {
-        // Never fail a pipeline stage because cost logging failed (e.g. migration pending).
+        const message = error instanceof Error ? error.message : String(error);
+        if (event.unit === "tokens" && /CostBilledUnit|invalid input value for enum/i.test(message)) {
+          try {
+            await prisma.costEvent.create({
+              data: { ...row, unit: fallbackUnit(event.activityType) as never }
+            });
+            return;
+          } catch (retryError) {
+            console.error("[cost-recorder] failed to persist CostEvent", {
+              runId: ctx.runId,
+              stage: ctx.stage,
+              activityType: event.activityType,
+              error: retryError instanceof Error ? retryError.message : String(retryError)
+            });
+            return;
+          }
+        }
+        // Never fail a pipeline stage because cost logging failed.
         console.error("[cost-recorder] failed to persist CostEvent", {
           runId: ctx.runId,
           stage: ctx.stage,
           activityType: event.activityType,
-          error: error instanceof Error ? error.message : String(error)
+          error: message
         });
       }
     }
@@ -86,6 +102,24 @@ export function createCostRecorder(ctx: CostRecorderContext): CostRecorder {
 
 export function noopCostRecorder(): CostRecorder {
   return { async record() {} };
+}
+
+function fallbackUnit(activityType: string): string {
+  switch (activityType) {
+    case "gemini_image":
+      return "image_call";
+    case "gemini_tts":
+      return "tts_call";
+    case "gemini_music":
+      return "music_seconds";
+    case "veo_video":
+      return "veo_seconds";
+    case "gcs_upload":
+    case "gcs_storage":
+      return "bytes";
+    default:
+      return "text_call";
+  }
 }
 
 function rowToCostEventView(row: {

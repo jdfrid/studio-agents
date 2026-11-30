@@ -3,6 +3,7 @@ import {
   buildProviderInventory,
   calculateRunwayHours,
   officialBillingUrl,
+  parseFalBilling,
   parseHeygenBilling,
   parseRunwayOrganization,
   providerNameHe,
@@ -46,6 +47,14 @@ describe("provider monitoring", () => {
   it("uses clear Hebrew provider names", () => {
     expect(providerNameHe("gcs")).toBe("Google Cloud Storage");
     expect(providerNameHe("api")).toContain("תשתית Reelmino");
+  });
+
+  it("reads the fal credit balance in dollars", () => {
+    expect(parseFalBilling({ username: "studio", credits: { current_balance: 18.5, currency: "USD" } })).toMatchObject({
+      value: 18.5,
+      unit: "USD"
+    });
+    expect(parseFalBilling({ username: "studio" }).value).toBeNull();
   });
 
   it("distinguishes HeyGen wallet money from subscription credits", () => {

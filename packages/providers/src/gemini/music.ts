@@ -67,6 +67,11 @@ export async function geminiGenerateMusic(
     timeoutMs: 180_000
   });
 
+  await reportGenerateContentUsage(
+    response,
+    { activityType: "gemini_music", model, startedMs: started },
+    onUsage
+  );
   const inline = extractInlineData(response, "audio/");
   if (!inline) {
     const text = extractText(response);
@@ -77,11 +82,6 @@ export async function geminiGenerateMusic(
   }
 
   const normalized = normalizeAudioForPlayback(inline.data, inline.mimeType);
-  await reportGenerateContentUsage(
-    response,
-    { activityType: "gemini_music", model, startedMs: started },
-    onUsage
-  );
   return {
     provider: "gemini",
     model,

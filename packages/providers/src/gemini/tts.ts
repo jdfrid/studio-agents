@@ -121,6 +121,11 @@ async function synthesizeOnce(
       timeoutMs: 120_000
     });
 
+    await reportGenerateContentUsage(
+      response,
+      { activityType: "gemini_tts", model: attempt.model, startedMs: started, fallbackBilledUnits: text.length },
+      onUsage
+    );
     const inline = extractInlineData(response, "audio/") ?? extractInlineData(response) ?? null;
     if (!inline) {
       lastDetail = `${describeGenerateContentFailure(response)} [${attempt.label}]`;
@@ -128,11 +133,6 @@ async function synthesizeOnce(
     }
 
     const normalized = normalizeAudioForPlayback(inline.data, inline.mimeType);
-    await reportGenerateContentUsage(
-      response,
-      { activityType: "gemini_tts", model: attempt.model, startedMs: started, fallbackBilledUnits: text.length },
-      onUsage
-    );
     return {
       provider: "gemini",
       model: attempt.model,

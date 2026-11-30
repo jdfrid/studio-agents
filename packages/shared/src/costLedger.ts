@@ -66,7 +66,10 @@ export interface CostEventSummary {
   byAttempt: Record<number, { nis: number; usd: number; count: number }>;
 }
 
-const GEMINI_IMAGE_USD = 0.04;
+/** Published 1K image when the response did not include image-token counts. */
+const GEMINI_IMAGE_USD = 0.067;
+const LYRIA_CLIP_USD = 0.04;
+const LYRIA_SONG_USD = 0.08;
 const GEMINI_TEXT_CALL_USD = 0.002;
 const GEMINI_TTS_CALL_USD = 0.015;
 const GEMINI_MUSIC_PER_SECOND_USD = 0.01;
@@ -156,7 +159,13 @@ export function priceGcsUpload(bytes: number): { usd: number; billedUnits: numbe
   return { usd: gb * GCS_UPLOAD_USD_PER_GB, billedUnits: bytes, unit: "bytes" };
 }
 
-export function priceGcsStorageDaily(bytes: number): {
+export function lyriaSongUsd(model: string | undefined): number | null {
+  const name = model?.toLowerCase() ?? "";
+  if (!name.includes("lyria")) return null;
+  return name.includes("clip") ? LYRIA_CLIP_USD : LYRIA_SONG_USD;
+}
+
+function priceGcsStorageDaily(bytes: number): {
   usd: number;
   billedUnits: number;
   unit: CostBilledUnit;
@@ -183,6 +192,10 @@ export function computeCostAmounts(
   }
 
   const rate = options.usdRate ?? DEFAULT_USD_TO_ILS;
+  const lyriaUsd = lyriaSongUsd(options.model);
+  if (activityType === "gemini_music" && lyriaUsd !== null) {
+    return { costUsd: lyriaUsd, costNis: usdToNis(lyriaUsd, rate), charged };
+  }
 
   if (
     options.usageMetadata &&

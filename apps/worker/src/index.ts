@@ -1,7 +1,7 @@
 import { Worker, type Job, type WorkerOptions } from "bullmq";
 import { STAGE_ORDER, type StageName } from "@studio/shared";
 import { refreshPlatformSettingsCache, syncAllSubscriptionGrants } from "@studio/billing";
-import { redisConnection, registerAgent, runStage, queueName, DISTRIBUTION_QUEUE_NAME, runDistributionJob, AUTOMATION_QUEUE_NAME, runAutomationJob, ensureAutomationRepeatable } from "@studio/orchestrator";
+import { redisConnection, registerAgent, runStage, queueName, DISTRIBUTION_QUEUE_NAME, runDistributionJob, AUTOMATION_QUEUE_NAME, runAutomationJob, ensureAutomationRepeatable, backfillMissingGeminiCosts } from "@studio/orchestrator";
 import { briefAgent } from "@studio/agent-brief";
 import { scriptAgent } from "@studio/agent-script";
 import { audioAgent } from "@studio/agent-audio";
@@ -73,6 +73,13 @@ async function main() {
         console.error("Subscription credit sync failed:", error);
       });
   syncGrants();
+  void backfillMissingGeminiCosts()
+    .then((count) => {
+      if (count > 0) console.log(`[cost-backfill] stored ${count} missing Gemini charges`);
+    })
+    .catch((error) => {
+      console.error("Gemini cost backfill failed:", error);
+    });
   grantTimer = setInterval(syncGrants, 60 * 60_000);
   grantTimer.unref();
   for (const stage of STAGE_ORDER) {

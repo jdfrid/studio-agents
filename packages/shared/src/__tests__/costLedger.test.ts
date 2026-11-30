@@ -25,7 +25,7 @@ describe("costLedger", () => {
   });
 
   it("prices image call", () => {
-    expect(priceGeminiImage().usd).toBe(0.04);
+    expect(priceGeminiImage().usd).toBeCloseTo(0.067, 3);
   });
 
   it("returns zero when not charged", () => {
@@ -46,6 +46,25 @@ describe("costLedger", () => {
     });
     expect(costUsd).toBeCloseTo(0.21, 2);
     expect(costNis).toBeGreaterThan(0);
+  });
+
+  it("prices a 1K Gemini image from its output tokens", () => {
+    const usage = normalizeUsageMetadata({
+      promptTokenCount: 1000,
+      candidatesTokenCount: 1120,
+      totalTokenCount: 2120
+    })!;
+    const { costUsd } = computeCostAmounts("gemini_image", usage.totalTokenCount, {
+      model: "gemini-3.1-flash-image",
+      usageMetadata: usage,
+      pricingSource: "usage_metadata"
+    });
+    expect(costUsd).toBeCloseTo(0.0676, 3);
+  });
+
+  it("prices a Lyria clip as one song, not by the second", () => {
+    const { costUsd } = computeCostAmounts("gemini_music", 30, { model: "lyria-3-clip-preview" });
+    expect(costUsd).toBe(0.04);
   });
 
   it("falls back to flat estimate without usageMetadata", () => {

@@ -135,13 +135,13 @@ export async function geminiGenerateImage(
         body: buildImageGenerationBody(strategy.prompt, req, strategy.refs),
         timeoutMs: 120_000
       });
+      await reportGenerateContentUsage(
+        response,
+        { activityType: "gemini_image", model, startedMs: started },
+        onUsage
+      );
       const inline = extractInlineData(response, "image/");
       if (inline) {
-        await reportGenerateContentUsage(
-          response,
-          { activityType: "gemini_image", model, startedMs: started },
-          onUsage
-        );
         return { provider: "gemini", model, body: inline.data, mimeType: inline.mimeType };
       }
 

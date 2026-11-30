@@ -292,6 +292,7 @@ enum CostBilledUnit {
   text_call
   tts_call
   music_seconds
+  tokens
   bytes
 }
 

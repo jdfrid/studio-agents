@@ -77,12 +77,20 @@ const STATUS_LABELS: Record<string, { label: string; tone: string }> = {
 };
 
 function formatBalance(value: number | null, unit: string | null): string {
-  if (value === null) return "—";
+  if (value === null) return "אין קריאה";
   const u = (unit ?? "").toLowerCase();
   if (u === "usd") return `$${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   if (u === "credits") return `${value.toLocaleString("he-IL")} קרדיטים`;
   if (u === "characters") return `${value.toLocaleString("he-IL")} תווים`;
   return `${value.toLocaleString("he-IL")} ${unit ?? ""}`.trim();
+}
+
+function moneyLabel(unit: string | null): string {
+  const u = (unit ?? "").toLowerCase();
+  if (u === "usd") return "כסף שמחכה";
+  if (u === "credits") return "קרדיטים שמחכים";
+  if (u === "characters") return "תווים שנותרו";
+  return "יתרה";
 }
 
 function timeAgo(iso: string | null, now: number): string {
@@ -214,6 +222,18 @@ export function ServicesPanel() {
           נחסמת, והתראה נשלחת למייל.
         </p>
       ) : null}
+
+      <h3>כסף שמחכה אצל הספקים</h3>
+      <div className="kpi-grid services-kpis">
+        {paid.map((row) => (
+          <Kpi
+            key={row.provider}
+            label={row.company}
+            value={formatBalance(row.balance, row.unit)}
+            sub={row.balance === null ? row.balanceNote ?? "אין קריאת יתרה בזמן אמת" : moneyLabel(row.unit)}
+          />
+        ))}
+      </div>
 
       <div className="kpi-grid services-kpis">
         <Kpi label="עלות היום" value={nis(data.totals.today.costNis)} sub={`$${data.totals.today.costUsd.toFixed(2)}`} />
@@ -403,7 +423,7 @@ function ServiceCard({ row, now }: { row: ServiceRow; now: number }) {
       </header>
       {paid ? (
         <div className="service-balance">
-          <small className="muted">יתרה</small>
+          <small className="muted">{moneyLabel(row.unit)}</small>
           <strong className={tone ? `tone-${tone}` : ""}>{formatBalance(row.balance, row.unit)}</strong>
           <small className={row.videosRemaining === 0 ? "tone-bad" : "muted"}>{capacityLine(row)}</small>
           {row.balance === null && row.balanceNote ? <small className="muted">{row.balanceNote}</small> : null}

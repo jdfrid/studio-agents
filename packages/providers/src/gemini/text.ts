@@ -119,12 +119,11 @@ export async function geminiCompleteJson<T>(
     );
 
     lastRaw = extractText(response);
+    await reportGenerateContentUsage(response, { activityType: "gemini_text", model, startedMs: started }, onUsage);
 
     try {
 
       const parsed = parseJsonObjectWithRepair<T>(lastRaw);
-
-      await reportGenerateContentUsage(response, { activityType: "gemini_text", model, startedMs: started }, onUsage);
 
       return { provider: "gemini", model, raw: lastRaw, parsed };
 

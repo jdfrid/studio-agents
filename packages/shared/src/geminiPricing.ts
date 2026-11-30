@@ -29,7 +29,8 @@ const MODEL_TOKEN_RATES: Array<{ match: RegExp; rates: ModelTokenRates }> = [
   { match: /gemini-3\.5-flash/i, rates: { inputUsdPerMillion: 1.5, outputUsdPerMillion: 9 } },
   { match: /gemini-3\.1-pro/i, rates: { inputUsdPerMillion: 2, outputUsdPerMillion: 12 } },
   { match: /gemini-3\.1-flash-lite/i, rates: { inputUsdPerMillion: 0.25, outputUsdPerMillion: 1.5 } },
-  { match: /gemini-3\.1-flash-image/i, rates: { inputUsdPerMillion: 0.5, outputUsdPerMillion: 3 } },
+  // Image output tokens are $60/M. A 1K image is 1,120 tokens, about $0.067.
+  { match: /gemini-3\.1-flash-image/i, rates: { inputUsdPerMillion: 0.5, outputUsdPerMillion: 60 } },
   { match: /gemini-3-flash/i, rates: { inputUsdPerMillion: 0.5, outputUsdPerMillion: 3 } },
   { match: /gemini-2\.5-pro/i, rates: { inputUsdPerMillion: 1.25, outputUsdPerMillion: 10 } },
   { match: /gemini-2\.5-flash-preview-tts/i, rates: { inputUsdPerMillion: 0.5, outputUsdPerMillion: 10 } },

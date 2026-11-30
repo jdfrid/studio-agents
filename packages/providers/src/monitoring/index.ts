@@ -44,7 +44,7 @@ export interface MonitorThresholds {
 }
 
 const OFFICIAL_BILLING_URLS: Record<string, string> = {
-  gemini: "https://console.cloud.google.com/billing",
+  gemini: "https://aistudio.google.com/billing",
   gcs: "https://console.cloud.google.com/billing",
   fal: "https://fal.ai/dashboard/billing",
   heygen: "https://app.heygen.com/settings/billing",
@@ -826,6 +826,31 @@ function envHealthAdapter(config: {
   };
 }
 
+export function parseFalBilling(body: any): {
+  value: number | null;
+  unit?: string;
+  details: Record<string, unknown>;
+} {
+  const balance = body?.credits?.current_balance;
+  if (typeof balance === "number") {
+    const currency = String(body.credits.currency ?? "USD").toUpperCase();
+    return {
+      value: balance,
+      unit: currency,
+      details: {
+        username: typeof body.username === "string" ? body.username : null,
+        currency
+      }
+    };
+  }
+  return {
+    value: null,
+    details: {
+      balanceUnavailableReason: "fal לא החזיר יתרת קרדיטים. למפתח צריכה להיות הרשאת חיוב."
+    }
+  };
+}
+
 export function parseHeygenBilling(body: any): {
   metricType: ProviderMetricType;
   value: number | null;
@@ -947,7 +972,7 @@ export async function createDefaultMonitorAdapters(
       url: geminiKey()
         ? `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(geminiKey())}`
         : undefined,
-      balanceUnavailableReason: "Google AI אינה מספקת יתרה כספית בחשבון דרך ה‑API הזה.",
+      balanceUnavailableReason: "גוגל לא מוסרת את יתרת התשלום מראש דרך ה-API. הסכום ששולם נראה רק במסך החיוב של Gemini.",
       internalCostTypes: ["veo_video", "gemini_tts", "gemini_image", "gemini_text", "gemini_music"]
     }),
     {
@@ -1006,8 +1031,15 @@ export async function createDefaultMonitorAdapters(
       provider: "fal",
       displayName: "fal.ai",
       envKey: "FAL_API_KEY",
+      url: process.env.FAL_API_KEY ? "https://api.fal.ai/v1/account/billing?expand=credits" : undefined,
+      headers: () => ({ Authorization: `Key ${process.env.FAL_API_KEY ?? ""}` }),
+      parseValue: (body) => parseFalBilling(body).value,
+      parseUnit: (body) => parseFalBilling(body).unit,
+      parseDetails: (body) => parseFalBilling(body).details,
+      metricType: "BALANCE",
+      unit: "USD",
       optional: true,
-      balanceUnavailableReason: "לא הוגדר API רשמי ומהימן לקריאת יתרה; יש לבדוק את החיוב באתר הרשמי."
+      balanceUnavailableReason: "fal לא החזיר יתרת קרדיטים. למפתח צריכה להיות הרשאת חיוב."
     }),
     paidAdapter({
       provider: "heygen",
