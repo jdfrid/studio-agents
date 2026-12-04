@@ -15,6 +15,7 @@ import {
   isBudgetMode,
   isCorporateProductFilm,
   isProductAdBrief,
+  lockedNarrationLines,
   narrationCharLimitForBucket,
   stripUnspokenAddresses,
   normalizeContentLanguage,
@@ -436,6 +437,19 @@ export const scriptAgent: Agent<ScriptInput, ScriptOutput> = {
 
     if (scenes.length === 0) {
       throw new Error("Script Agent produced no scenes");
+    }
+
+    // A brief can lock the spoken words (growth Shorts do this so the quality gate sees exactly what it planned).
+    const locked = lockedNarrationLines(brief.instructions);
+    if (locked.length) {
+      if (scenes.length > locked.length) scenes.splice(locked.length);
+      scenes.forEach((scene, index) => {
+        scene.narration = index === scenes.length - 1 ? locked.slice(index).join(" ") : locked[index]!;
+      });
+      await ctx.log.log("script_narration_locked", "Narration locked by the brief", {
+        lines: locked.length,
+        sceneCount: scenes.length
+      });
     }
 
     if (contentLang === "he" || contentLang === "yi") {

@@ -67,6 +67,35 @@ export async function submitReelminoBrief(brief: Record<string, unknown>): Promi
   return created.id;
 }
 
+export type ReelminoRunState = { status: string; failed: boolean; error: string; billing: boolean };
+
+/** Run status from Reelmino. A FAILED or CANCELLED run will never produce a final video. */
+export async function reelminoRunState(runId: string): Promise<ReelminoRunState> {
+  const view = (await reelmino(`/runs/${runId}`)) as {
+    status?: string;
+    stages?: Array<{ stage?: string; status?: string; error?: string | null }>;
+  };
+  const status = String(view.status ?? "").toUpperCase();
+  const failedStage = (view.stages ?? []).find((stage) => String(stage.status ?? "").toUpperCase() === "FAILED");
+  const raw = String(failedStage?.error ?? "");
+  let error = raw;
+  let billing = false;
+  try {
+    const parsed = JSON.parse(raw) as { raw?: string; kind?: string; httpStatus?: number };
+    billing = parsed.kind === "billing_quota" || parsed.httpStatus === 402;
+    error = String(parsed.raw ?? raw);
+  } catch {
+    billing = /\b402\b|prepayment credits|billing/i.test(raw);
+  }
+  const compact = error.replace(/\s+/g, " ").trim().slice(0, 200);
+  return {
+    status,
+    failed: status === "FAILED" || status === "CANCELLED",
+    error: failedStage ? `${failedStage.stage ?? "stage"}: ${compact}` : compact,
+    billing
+  };
+}
+
 export async function downloadReelminoFinal(runId: string, mediaDir: string): Promise<{ filename: string; narration?: string } | null> {
   const payload = (await reelmino(`/runs/${runId}/artifacts`)) as { artifacts?: Array<{ id: string; kind: string }> } | Array<{ id: string; kind: string }>;
   const list = Array.isArray(payload) ? payload : payload.artifacts ?? [];

@@ -10,7 +10,14 @@ export const SHORTS_HARD_MAX_SECONDS = 25;
 export const SHORTS_DEFAULT_DAILY_CAP = 3;
 export const SHORTS_DUPLICATE_DAYS = 14;
 export const PRODUCT_FEATURE_WINDOW_DAYS = 7;
-export const PRODUCT_DEMO_CTA = "Try it with your sentence - link in pinned comment.";
+/** Spoken last line of every Reelmino product Short. The URL itself is on the end card and in the description. */
+export const PRODUCT_DEMO_CTA = "Make yours free at Reelmino dot com.";
+/** Older product CTA. Still accepted so Shorts made before the result-first format keep passing. */
+export const LEGACY_PRODUCT_DEMO_CTA = "Try it with your sentence - link in pinned comment.";
+/** Each locked narration line fits one 4-6 second beat. */
+export const PRODUCT_LINE_MAX_CHARS = 60;
+/** About 12 seconds of speech, so the film with its end card stays near 20 seconds. */
+export const PRODUCT_SCRIPT_MAX_WORDS = 30;
 export const SHORTS_TITLE_MAX = 60;
 
 export type ShortsChannelKind = "kitchen" | "product";
@@ -257,32 +264,40 @@ export type ProductFeature = {
   weight: number;
   name: string;
   aliases: string[];
+  /** Title template. {Business} is the capitalized business label. Every claim must also be in the script. */
   title: string;
+  /** Spoken line that names the feature exactly. Must contain the feature name or an alias. */
+  line: string;
 };
 
 export type ProductBusiness = {
   id: string;
   label: string;
+  /** The one sentence typed into Reelmino, shown on screen and in the comment. */
   prompt: string;
+  /** Spoken opening: the finished result for this business, in the first two seconds. */
+  result: string;
+  /** What the finished ad shows, for the video model. */
+  visual: string;
 };
 
 export const PRODUCT_FEATURES: ProductFeature[] = [
-  { id: "branding", weight: 5, name: "automatic branding", aliases: ["automatic branding", "brand colors", "from a logo"], title: "Brand a {business} video from a logo" },
-  { id: "one-sentence", weight: 5, name: "one sentence to full video", aliases: ["one sentence to full video", "one sentence"], title: "Turn one sentence into a {business} video" },
-  { id: "aspect", weight: 4, name: "aspect-ratio switch", aliases: ["aspect-ratio switch", "aspect ratio"], title: "A {business} video in 9:16 and 16:9" },
-  { id: "multilingual", weight: 4, name: "multilingual voiceover", aliases: ["multilingual voiceover", "several languages"], title: "A {business} video in several languages" },
-  { id: "templates", weight: 4, name: "business templates", aliases: ["business templates", "business template"], title: "A {business} video template from one line" },
-  { id: "before-after", weight: 3, name: "before and after", aliases: ["before and after", "plain text"], title: "Plain text versus a finished {business} video" },
-  { id: "speed", weight: 5, name: "sixty second ad", aliases: ["60 seconds", "sixty second"], title: "AI video ad for a {business} in 60 seconds" }
+  { id: "branding", weight: 5, name: "automatic branding", aliases: ["automatic branding", "brand colors", "from a logo"], title: "{Business} ad with automatic branding from its logo", line: "Reelmino's automatic branding took the colors from its logo." },
+  { id: "one-sentence", weight: 5, name: "one sentence to full video", aliases: ["one sentence to full video", "one sentence"], title: "{Business} ad: one sentence to a full video", line: "Reelmino turned one sentence into this full video." },
+  { id: "aspect", weight: 4, name: "aspect-ratio switch", aliases: ["aspect-ratio switch", "aspect ratio"], title: "{Business} ad in vertical and wide with one switch", line: "Reelmino's aspect-ratio switch made it vertical and wide." },
+  { id: "multilingual", weight: 4, name: "multilingual voiceover", aliases: ["multilingual voiceover", "several languages"], title: "{Business} ad with a multilingual voiceover", line: "Multilingual voiceover can redo it in Hebrew or Spanish." },
+  { id: "templates", weight: 4, name: "business template", aliases: ["business templates", "business template"], title: "{Business} ad built from a business template", line: "Reelmino's business template built the whole ad." },
+  { id: "before-after", weight: 3, name: "before and after", aliases: ["before and after", "plain text"], title: "{Business} ad: plain text in, video out", line: "Reelmino's before and after: plain text in, video out." },
+  { id: "speed", weight: 5, name: "sixty second ad", aliases: ["60 seconds", "sixty second"], title: "{Business} video ad made in 60 seconds", line: "Reelmino made this whole ad in 60 seconds." }
 ];
 
 export const PRODUCT_BUSINESSES: ProductBusiness[] = [
-  { id: "bakery", label: "bakery", prompt: "Bakery in Tel Aviv runs a weekend sale." },
-  { id: "restaurant", label: "restaurant", prompt: "A family restaurant serves Tuesday pasta night." },
-  { id: "real-estate", label: "real estate", prompt: "A two-bedroom apartment is for sale with a sea view." },
-  { id: "gym", label: "gym", prompt: "A neighborhood gym offers the first month half off." },
-  { id: "salon", label: "salon", prompt: "A hair salon runs a balayage special this week." },
-  { id: "ecommerce", label: "online shop", prompt: "An online shop ships linen shirts for free over fifty dollars." }
+  { id: "bakery", label: "bakery", prompt: "Bakery in Tel Aviv runs a weekend sale.", result: "Watch this Tel Aviv bakery's weekend sale ad.", visual: "fresh pastries on a bakery counter with a bold weekend sale banner" },
+  { id: "restaurant", label: "restaurant", prompt: "A family restaurant serves Tuesday pasta night.", result: "Watch this family restaurant's pasta night ad.", visual: "steaming pasta plates on a family restaurant table with a Tuesday pasta night banner" },
+  { id: "real-estate", label: "real estate", prompt: "A two-bedroom apartment is for sale with a sea view.", result: "Watch this real estate ad for a sea view flat.", visual: "a bright two-bedroom apartment with a sea view balcony and a for sale banner" },
+  { id: "gym", label: "gym", prompt: "A neighborhood gym offers the first month half off.", result: "Watch this gym's half-price first month ad.", visual: "a neighborhood gym floor with people training and a first month half off banner" },
+  { id: "salon", label: "salon", prompt: "A hair salon runs a balayage special this week.", result: "Watch this hair salon's balayage special ad.", visual: "a stylist finishing balayage hair in a salon chair with a this week special banner" },
+  { id: "ecommerce", label: "online shop", prompt: "An online shop ships linen shirts for free over fifty dollars.", result: "Watch this online shop's free shipping ad.", visual: "folded linen shirts being packed in shipping boxes with a free shipping banner" }
 ];
 
 export type ProductDemo = {
@@ -293,13 +308,17 @@ export type ProductDemo = {
   prompt: string;
   title: string;
   script: string;
+  /** One narration line per beat, spoken verbatim. */
+  lines: string[];
+  /** What the finished business ad shows. */
+  visual: string;
   description: string;
   comment: string;
 };
 
 export const PRODUCT_TOPICS: SeriesTopic[] = PRODUCT_FEATURES.map((feature) => {
   const sample = PRODUCT_BUSINESSES[0]!;
-  const title = feature.title.replace("{business}", sample.label);
+  const title = productTitle(feature, sample);
   return {
     id: feature.id,
     weight: feature.weight,
@@ -311,6 +330,35 @@ export const PRODUCT_TOPICS: SeriesTopic[] = PRODUCT_FEATURES.map((feature) => {
     }
   };
 });
+
+/** Marker in brief.instructions that tells the script agent to speak these lines word for word. */
+export const NARRATION_LOCK_MARKER = "LOCKED NARRATION";
+const NARRATION_LOCK_END = "[end locked narration]";
+
+/** Instruction text that locks one spoken line per scene. The script agent reads it back with lockedNarrationLines. */
+export function formatNarrationLock(lines: string[]): string {
+  const clean = lines.map((line) => line.replace(/[\[\]\n]+/g, " ").replace(/\s+/g, " ").trim()).filter(Boolean);
+  if (!clean.length) return "";
+  const numbered = clean.map((line, index) => `[${index + 1}] ${line}`).join(" ");
+  return `${NARRATION_LOCK_MARKER} (write exactly ${clean.length} scenes, one line per scene, spoken word for word; write the visuals to match each line): ${numbered} ${NARRATION_LOCK_END}`;
+}
+
+/** Lines locked by formatNarrationLock, in scene order. Empty when the brief has no lock. */
+export function lockedNarrationLines(instructions: string | null | undefined): string[] {
+  const text = instructions ?? "";
+  const at = text.indexOf(NARRATION_LOCK_MARKER);
+  if (at < 0) return [];
+  const colon = text.indexOf(":", at);
+  if (colon < 0) return [];
+  const endAt = text.indexOf(NARRATION_LOCK_END, colon);
+  const body = text.slice(colon + 1, endAt < 0 ? undefined : endAt);
+  const lines: string[] = [];
+  for (const match of body.matchAll(/\[(\d{1,2})\]\s*([^\[]+)/g)) {
+    const line = (match[2] ?? "").replace(/\s+/g, " ").trim();
+    if (line) lines.push(line);
+  }
+  return lines.slice(0, 8);
+}
 
 export function shortsNarrationRules(): string {
   return [
@@ -330,22 +378,42 @@ export function followCta(language: string): string {
 
 export function productDemoComment(promptOrScript: string): string {
   const prompt = promptOrScript.split(/\n+/).map((line) => line.trim()).find(Boolean) ?? promptOrScript.trim();
-  return `${prompt}\nhttps://reelmino.com`;
+  return `The one sentence behind this ad: ${prompt}\nMake yours free: https://reelmino.com`;
 }
 
+/** True when the script carries the product call to action (current or legacy wording). */
+export function hasProductCta(script: string): boolean {
+  if (/make yours free/i.test(script) && /reelmino|rihlmeenoh/i.test(script)) return true;
+  return /try it with your sentence/i.test(script) && /pinned comment/i.test(script);
+}
+
+/** Feature names compared without case or hyphens, so "aspect-ratio" and "aspect ratio" both count. */
+export function scriptNamesFeature(script: string, feature?: ProductFeature): boolean {
+  const flat = (value: string) => value.toLowerCase().replace(/[-‐‑–]/g, " ").replace(/\s+/g, " ");
+  const haystack = flat(script);
+  const features = feature ? [feature] : PRODUCT_FEATURES;
+  return features.some((item) => [item.name, ...item.aliases].some((alias) => haystack.includes(flat(alias))));
+}
+
+export function productTitle(feature: ProductFeature, business: ProductBusiness): string {
+  const label = business.label;
+  const capital = `${label[0]?.toUpperCase() ?? ""}${label.slice(1)}`;
+  return fitTitle(feature.title.replaceAll("{Business}", capital).replaceAll("{business}", label));
+}
+
+/**
+ * Result-first product Short: the finished ad for a real business, the exact feature that made it,
+ * and the call to action. Three short lines, one per beat, spoken verbatim.
+ */
 export function buildProductDemo(feature: ProductFeature, business: ProductBusiness): ProductDemo {
-  const title = fitTitle(feature.title.replaceAll("{business}", business.label));
+  const title = productTitle(feature, business);
   const prompt = business.prompt.endsWith(".") ? business.prompt : `${business.prompt}.`;
-  const script = [
-    prompt,
-    `${title}.`,
-    `Reelmino runs ${feature.name} for this ${business.label}.`,
-    PRODUCT_DEMO_CTA,
-    prompt
-  ].join("\n");
+  const lines = [business.result, feature.line, PRODUCT_DEMO_CTA].map((line) => line.trim());
+  const script = lines.join("\n");
   const description = [
-    `${feature.name[0]?.toUpperCase()}${feature.name.slice(1)} for a ${business.label}: ${prompt}`,
-    "https://reelmino.com",
+    `${business.result} ${feature.line}`,
+    `The one sentence typed into Reelmino: ${prompt}`,
+    "Make yours free: https://reelmino.com",
     filterShortsHashtags([feature.id, business.id, business.label, "ai", "videoad"], "en").map((tag) => `#${tag}`).join(" ")
   ].join("\n\n");
   return {
@@ -356,9 +424,27 @@ export function buildProductDemo(feature: ProductFeature, business: ProductBusin
     prompt,
     title,
     script,
+    lines,
+    visual: business.visual,
     description,
     comment: productDemoComment(prompt)
   };
+}
+
+/** Problems that would make the gate reject a planned product script, checked before anything is rendered. */
+export function productScriptProblems(script: string, title: string): string[] {
+  const problems: string[] = [];
+  const lines = script.split(/\n+/).map((line) => line.trim()).filter(Boolean);
+  if (!scriptNamesFeature(script)) problems.push("no feature name");
+  if (!PRODUCT_BUSINESSES.some((item) => script.toLowerCase().includes(item.label.toLowerCase()))) problems.push("no business");
+  if (!hasProductCta(script)) problems.push("no call to action");
+  const words = script.split(/\s+/).filter(Boolean).length;
+  if (words > PRODUCT_SCRIPT_MAX_WORDS) problems.push(`${words} words is over ${PRODUCT_SCRIPT_MAX_WORDS}`);
+  const long = lines.find((line) => line.length > PRODUCT_LINE_MAX_CHARS);
+  if (long) problems.push(`line over ${PRODUCT_LINE_MAX_CHARS} characters: ${long}`);
+  if (title.length > SHORTS_TITLE_MAX) problems.push("title over 60 characters");
+  if (titleOverlap(title, script) < 0.5) problems.push("title claims words the script does not say");
+  return problems;
 }
 
 export function matchProductDemo(text: string): { featureId: string; businessId: string } | null {
@@ -402,7 +488,7 @@ export function nextProductDemo(input: {
     const business = fallback[salt % fallback.length];
     if (!feature || !business) continue;
     const demo = buildProductDemo(feature, business);
-    if (demo.title.length > SHORTS_TITLE_MAX) continue;
+    if (demo.title.length > SHORTS_TITLE_MAX || productScriptProblems(demo.script, demo.title).length) continue;
     return demo;
   }
   return null;
@@ -561,8 +647,8 @@ export function shortsDescription(input: {
         ? "נוצר עם Reelmino."
         : "Made with Reelmino."
       : hebrew
-        ? "Reelmino הופך משפט אחד לסרטון ממותג.\nhttps://reelmino.com"
-        : "Reelmino turns one sentence into a branded video.\nhttps://reelmino.com";
+        ? "צרו סרטון משלכם בחינם: https://reelmino.com"
+        : "Make yours free: https://reelmino.com";
   const tags = filterShortsHashtags(input.hashtags ?? wordsOf(`${input.title} ${sentences.join(" ")}`), input.language).map(
     (tag) => `#${tag}`
   );
@@ -586,7 +672,7 @@ export function shortsProductionNotes(input: {
       : "Kitchen hook: Stop, then the bad outcome, or Your item dies in a few days because."
     : hebrew
       ? "פתיח למוצר: קודם המודעה המוכנה או הדמות המדברת, ואז הכנתי את זה ממשפט אחד."
-      : "Product demo: 0-1.5s show the exact one sentence being typed, bold text, no logo and no greeting. 1.5-8s a fast Reelmino screen, progress and branding. 8-17s the finished business video. Last 2s say exactly: Try it with your sentence - link in pinned comment. Then cut back to the prompt so it loops. Name the feature and one real business. No trailers and no third-party characters.";
+      : `Product demo, result first: 0-2s the finished ad for one real business fills the screen, no logo and no greeting. Next beat: a fast Reelmino screen while the narration names the exact feature. Last beat: the finished business video playing on a phone, and the narration says exactly: ${PRODUCT_DEMO_CTA} No trailers and no third-party characters.`;
   const given = [
     input.hook ? (hebrew ? `שורת הפתיחה המדוברת: ${input.hook}` : `Spoken opening line: ${input.hook}`) : "",
     input.angle ? (hebrew ? `הזווית החדשה: ${input.angle}` : `New angle: ${input.angle}`) : ""
@@ -806,10 +892,10 @@ export function fitShortScript(script: string, kind: ShortsChannelKind, options?
     }
     spoken.push(finishSentence(line));
   }
-  if (kind === "product" && !spoken.some((line) => /try it with your sentence/i.test(line) && /pinned comment/i.test(line))) {
+  if (kind === "product" && !spoken.some((line) => hasProductCta(line))) {
     const loop = spoken.length > 1 ? spoken.pop() : undefined;
     spoken.push(PRODUCT_DEMO_CTA);
-    if (loop && !/pinned comment/i.test(loop)) spoken.push(loop);
+    if (loop && !hasProductCta(loop)) spoken.push(loop);
   }
   if (options?.subscribe !== false && !spoken.some((line) => /subscribe/i.test(line))) spoken.push(subscribeLine(kind));
   const capped = capWords(spoken, 46);
@@ -824,7 +910,7 @@ function finishSentence(line: string): string {
 
 function capWords(lines: string[], maxWords: number): string[] {
   const count = (rows: string[]) => rows.join(" ").split(/\s+/).filter(Boolean).length;
-  const keep = (line: string) => /subscribe/i.test(line) || /pinned comment/i.test(line);
+  const keep = (line: string) => /subscribe/i.test(line) || hasProductCta(line);
   const next = [...lines];
   while (next.length > 2 && count(next) > maxWords) {
     const drop = next.findIndex((line, index) => index > 0 && !keep(line));
@@ -896,12 +982,12 @@ export function evaluateShortsGate(input: ShortsGateInput): ShortsGateResult {
   const duplicate = isNearDuplicate({ title, script, recent: input.recent ?? [] });
   if (duplicate.match) reasons.push(`Near-duplicate of a Short from the last 14 days: ${duplicate.title}.`);
   if (input.requireProductDemo && script) {
-    const named = PRODUCT_FEATURES.some((feature) => feature.aliases.some((alias) => script.toLowerCase().includes(alias.toLowerCase())));
+    const named = scriptNamesFeature(script);
     const business = PRODUCT_BUSINESSES.some((item) => script.toLowerCase().includes(item.label.toLowerCase()));
     if (!named) reasons.push("Script does not name a product feature.");
     if (!business) reasons.push("Script has no concrete business example.");
-    if (!/try it with your sentence/i.test(script) || !/pinned comment/i.test(script)) {
-      reasons.push("Script is missing the pinned-comment call to action.");
+    if (!hasProductCta(script)) {
+      reasons.push(`Script is missing the call to action: ${PRODUCT_DEMO_CTA}`);
     }
     const featurePair = matchProductDemo(script);
     const pairDuplicate = featurePair

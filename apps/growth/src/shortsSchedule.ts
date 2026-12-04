@@ -1,4 +1,4 @@
-import { estimateSpokenSeconds, evaluateShortsGate, fitShortScript, followWinner, kitchenRelevantPhrase, KITCHEN_SERIES, KITCHEN_WINNER_SEED, nextProductDemo, nextSeriesTopic, seriesEpisode, seriesForTopic, seriesTitle, subscribeLine, subscribeUrl, titleFromScript, type ProductDemo, type TopicScore } from "@studio/shared";
+import { estimateSpokenSeconds, evaluateShortsGate, fitShortScript, followWinner, formatNarrationLock, kitchenRelevantPhrase, KITCHEN_SERIES, KITCHEN_WINNER_SEED, matchProductDemo, nextProductDemo, nextSeriesTopic, PRODUCT_BUSINESSES, PRODUCT_FEATURES, productScriptProblems, productTitle, titleOverlap, seriesEpisode, seriesForTopic, seriesTitle, subscribeLine, subscribeUrl, titleFromScript, type ProductDemo, type TopicScore } from "@studio/shared";
 import { promoCommentText, savedPromo } from "./promoLinks.js";
 import { slugify } from "./catalog.js";
 import { emptyCopy } from "./copy.js";
@@ -11,7 +11,7 @@ import {
   type Destination,
   type GrowthDb
 } from "./db.js";
-import { downloadReelminoFinal, submitReelminoBrief } from "./produce.js";
+import { downloadReelminoFinal, reelminoRunState, submitReelminoBrief, type ReelminoRunState } from "./produce.js";
 import { contentForTrend } from "./youtubeTrends.js";
 import { runPublish } from "./publish.js";
 import { countShortsToday, readShortsDailyCap, recentChannelPosts } from "./shortsGate.js";
@@ -20,6 +20,12 @@ import { zonedToUtc } from "./time.js";
 export const SHORTS_TIMEZONE = "Asia/Jerusalem";
 export const SHORTS_LEAD_MINUTES = 90;
 export const SHORTS_MAX_ATTEMPTS = 3;
+/** Product renders take a few minutes, so the 90-minute lead leaves room for one more try. */
+export const PRODUCT_MAX_ATTEMPTS = 4;
+
+export function maxAttemptsFor(kind: ScheduleKind): number {
+  return kind === "product" ? PRODUCT_MAX_ATTEMPTS : SHORTS_MAX_ATTEMPTS;
+}
 export const KITCHEN_CHANNEL_ID = "UCsKPN8oZJOPM4KJC4bN_ANw";
 export const REELMINO_CHANNEL_ID = "UC3iee8PYICmnfO5s8viJgkQ";
 
@@ -64,6 +70,8 @@ export type ScheduleDeps = {
     publishAt: Date | null
   ) => Promise<{ id: string; status: string; lastError?: string | null; errorCode?: string | null; remoteUrl?: string | null; remotePostId?: string | null }>;
   comment?: (videoId: string, text: string) => Promise<void>;
+  /** Reelmino run status, so a failed render is retried at once instead of waiting out the timeout. */
+  runState?: (runId: string) => Promise<ReelminoRunState | null>;
   log?: (message: string) => void;
 };
 
@@ -158,6 +166,32 @@ export function decideSlot(input: {
   return { action: "upload", reason: "" };
 }
 
+/** Result-first brief for the Reelmino product channel. The spoken lines are locked so the gate checks what was planned. */
+export function productInstructions(demo: ProductDemo): string {
+  return [
+    "Original content only. No other channel names, no third-party logos. No trailers and no third-party characters. English only. Vertical 9:16.",
+    `This is a Reelmino product Short, result first. Beat 1, from second 0: the finished ${demo.businessLabel} ad fills the frame: ${demo.visual}. No logo, no greeting, no presenter intro.`,
+    `Beat 2: a clean Reelmino app screen on a laptop or phone showing ${demo.featureName} working on that same ${demo.businessLabel} ad.`,
+    `Beat 3: the same finished ${demo.businessLabel} ad playing full screen on a phone held in hand.`,
+    "Keep the same business, look and colors in every beat. Do not make a kitchen, recipe, or food-storage tip video.",
+    "Do not add sentences, a subscribe line, or a follow line. Do not read a website address. The finished file, including the end card, must stay under 25 seconds.",
+    formatNarrationLock(demo.lines)
+  ].join(" ");
+}
+
+/** Keep a product title that the spoken narration supports, or rebuild it from the narration. */
+export function repairProductTitle(narration: string, title: string): string {
+  if (!narration.trim() || titleOverlap(title, narration) >= 0.5) return title;
+  const matched = matchProductDemo(narration);
+  const feature = PRODUCT_FEATURES.find((item) => item.id === matched?.featureId);
+  const business = PRODUCT_BUSINESSES.find((item) => item.id === matched?.businessId);
+  if (feature && business) {
+    const rebuilt = productTitle(feature, business);
+    if (titleOverlap(rebuilt, narration) >= 0.5) return rebuilt;
+  }
+  return titleFromScript(narration, title);
+}
+
 export function briefForScheduledShort(input: {
   kind: ScheduleKind;
   recentTitles: string[];
@@ -190,16 +224,12 @@ export function briefForScheduledShort(input: {
     content.summary = `${demo.featureName} for a ${demo.businessLabel}.`;
     content.description = withSubscribeLink(demo.description, input.channelId);
     content.brief.title = demo.title;
-    content.brief.sourceText = fitShortScript(demo.script, "product", { subscribe: subscribeCtaOn() });
+    content.brief.summary = content.summary;
+    content.brief.sourceText = demo.script;
     content.brief.durationSeconds = 20;
-    content.brief.instructions = `${String(content.brief.instructions ?? "")} Follow the source text as the narration and do not add sentences. Speak at most 40 words. The last spoken line before the loop is exactly: Try it with your sentence - link in pinned comment. The finished file, including the end card, must stay under 25 seconds. This channel is the product channel. Do not make a kitchen, recipe, or food-storage video. No trailers, no third-party characters, and no logos you do not own.`;
-    content.brief.resultSegment = {
-      source: "veo-stand-in",
-      examplePrompt: demo.prompt,
-      featureId: demo.featureId,
-      businessId: demo.businessId,
-      swapLater: true
-    };
+    content.brief.targetAudience = "small business owners who need video ads";
+    content.brief.instructions = productInstructions(demo);
+    content.brief.branding = { businessName: "Reelmino", slogan: "Make yours free", websiteUrl: "https://reelmino.com" };
     content.brief.approvalMode = "auto";
     return { ...content, demo };
   }
@@ -315,7 +345,8 @@ async function runSlot(
     fileReady: false,
     gateFailed,
     publishedToday: input.publishedToday,
-    dailyCap: input.cap
+    dailyCap: input.cap,
+    maxAttempts: maxAttemptsFor(input.kind)
   });
   if (decision.action === "wait") return;
   if (decision.action === "skip") {
@@ -340,9 +371,40 @@ async function runSlot(
   }
   if (decision.action !== "poll" && decision.action !== "upload") return;
   if (!row?.runId || !row.itemId) return;
+  const state = await readRunState(deps, row.runId);
+  if (state?.failed) {
+    const max = maxAttemptsFor(input.kind);
+    const error = `Reelmino run ${state.status.toLowerCase()}: ${state.error || "no reason given"}`;
+    if (state.billing) {
+      writeSlot(ctx.db, { ...row, status: "skipped", error: `provider billing: ${error}` });
+      log(deps, `${input.key} skipped: the render provider is out of credit (${state.error})`);
+      return;
+    }
+    writeSlot(ctx.db, { ...row, status: "failed", error });
+    log(deps, `${input.key} attempt ${row.attempts} failed in production: ${error}`);
+    if (row.attempts < max) await startAttempt(ctx, deps, input, readSlot(ctx.db, input.key));
+    else {
+      writeSlot(ctx.db, { ...(readSlot(ctx.db, input.key) ?? row), status: "skipped", error });
+      log(deps, `${input.key} skipped after ${row.attempts} attempts`);
+    }
+    return;
+  }
   const file = await (deps.downloadFinal ?? downloadReelminoFinal)(row.runId, ctx.mediaDir);
   if (!file) return;
-  const narration = file.narration ? fitShortScript(file.narration, input.kind, { subscribe: subscribeCtaOn() }) : "";
+  // Product narration is locked in the brief, so the spoken lines are checked as they are, with nothing appended.
+  const narration = file.narration
+    ? input.kind === "product"
+      ? file.narration.split(/\n+/).map((line) => line.trim()).filter(Boolean).join("\n")
+      : fitShortScript(file.narration, input.kind, { subscribe: subscribeCtaOn() })
+    : "";
+  const finalTitle = narration
+    ? input.kind === "product"
+      ? repairProductTitle(narration, row.title)
+      : titleFromScript(narration, row.title)
+    : row.title;
+  if (input.kind === "product" && narration && finalTitle !== row.title) {
+    log(deps, `${input.key} title repaired to match the narration: ${finalTitle}`);
+  }
   const item = updateItem(ctx.db, row.itemId, {
     mediaPath: file.filename,
     mediaMime: "video/mp4",
@@ -350,7 +412,7 @@ async function runSlot(
     mediaWidth: 1080,
     mediaHeight: 1920,
     mediaDurationMs: 20_000,
-    ...(narration ? { title: titleFromScript(narration, row.title), copy: withNarration(ctx.db, row.itemId, narration) } : {})
+    ...(narration ? { title: finalTitle, copy: withNarration(ctx.db, row.itemId, narration, input.kind === "product" ? finalTitle : undefined) } : {})
   });
   if (!item) return;
   const publishAt = input.publishAt.getTime() > input.now.getTime() + 60_000 ? input.publishAt : null;
@@ -371,9 +433,9 @@ async function runSlot(
     const attempts = row.attempts;
     writeSlot(ctx.db, { ...row, status: "failed", error: result.lastError ?? "quality gate", jobId: result.id });
     log(deps, `${input.key} gate rejected attempt ${attempts}: ${result.lastError ?? "quality gate"}`);
-    if (attempts < SHORTS_MAX_ATTEMPTS && result.errorCode !== "shorts_daily_cap") {
+    if (attempts < maxAttemptsFor(input.kind) && result.errorCode !== "shorts_daily_cap") {
       await startAttempt(ctx, deps, input, readSlot(ctx.db, input.key));
-    } else if (attempts >= SHORTS_MAX_ATTEMPTS) {
+    } else if (attempts >= maxAttemptsFor(input.kind)) {
       writeSlot(ctx.db, { ...(readSlot(ctx.db, input.key) ?? row), status: "skipped", error: result.lastError ?? "quality gate" });
       log(deps, `${input.key} skipped after ${attempts} attempts`);
     }
@@ -405,20 +467,21 @@ async function startAttempt(
   existing: SlotRow | null
 ): Promise<void> {
   const attempts = (existing?.attempts ?? 0) + 1;
-  if (attempts > SHORTS_MAX_ATTEMPTS) {
+  const maxAttempts = maxAttemptsFor(input.kind);
+  if (attempts > maxAttempts) {
     writeSlot(ctx.db, {
       slotKey: input.key,
       destinationId: input.destination.id,
       publishAt: input.publishAt.toISOString(),
       status: "skipped",
-      attempts: existing?.attempts ?? SHORTS_MAX_ATTEMPTS,
+      attempts: existing?.attempts ?? maxAttempts,
       title: existing?.title ?? "",
       itemId: existing?.itemId ?? null,
       runId: existing?.runId ?? null,
       jobId: existing?.jobId ?? null,
       error: existing?.error ?? "quality gate failed"
     });
-    log(deps, `${input.key} skipped after ${existing?.attempts ?? SHORTS_MAX_ATTEMPTS} attempts`);
+    log(deps, `${input.key} skipped after ${existing?.attempts ?? maxAttempts} attempts`);
     return;
   }
   const posts = recentChannelPosts(ctx.db, input.destination.id);
@@ -440,11 +503,19 @@ async function startAttempt(
       gateError = "no fresh topic";
       continue;
     }
-    const script = fitShortScript(String(candidate.brief.sourceText ?? candidate.summary), input.kind, { subscribe: subscribeCtaOn() });
+    const product = input.kind === "product";
+    const script = product
+      ? String(candidate.brief.sourceText ?? candidate.summary)
+      : fitShortScript(String(candidate.brief.sourceText ?? candidate.summary), input.kind, { subscribe: subscribeCtaOn() });
     candidate.brief.sourceText = script;
     candidate.brief.durationSeconds = 20;
     const prefixed = KITCHEN_SERIES.some((series) => candidate.title.toLowerCase().startsWith(`${series.name.toLowerCase()} #`));
-    const ownTitle = prefixed ? candidate.title : titleFromScript(script, candidate.title);
+    const ownTitle = prefixed || product ? candidate.title : titleFromScript(script, candidate.title);
+    const problems = product ? productScriptProblems(script, ownTitle) : [];
+    if (problems.length) {
+      gateError = `planned product script: ${problems.join("; ")}`;
+      continue;
+    }
     candidate.title = ownTitle;
     candidate.brief.title = ownTitle;
     const spoken = estimateSpokenSeconds(script);
@@ -479,7 +550,7 @@ async function startAttempt(
     };
     writeSlot(ctx.db, failed);
     log(deps, `${input.key} attempt ${attempts} rejected: ${failed.error}`);
-    if (attempts < SHORTS_MAX_ATTEMPTS) await startAttempt(ctx, deps, input, failed);
+    if (attempts < maxAttempts) await startAttempt(ctx, deps, input, failed);
     else {
       writeSlot(ctx.db, { ...failed, status: "skipped" });
       log(deps, `${input.key} skipped after ${attempts} attempts`);
@@ -534,11 +605,21 @@ async function startAttempt(
     };
     writeSlot(ctx.db, failed);
     log(deps, `${input.key} attempt ${attempts} failed: ${message}`);
-    if (attempts < SHORTS_MAX_ATTEMPTS) await startAttempt(ctx, deps, input, failed);
+    if (attempts < maxAttempts) await startAttempt(ctx, deps, input, failed);
   }
 }
 
-function withNarration(db: GrowthDb, itemId: string, narration: string) {
+async function readRunState(deps: ScheduleDeps, runId: string): Promise<ReelminoRunState | null> {
+  try {
+    if (deps.runState) return await deps.runState(runId);
+    if (deps.downloadFinal) return null;
+    return await reelminoRunState(runId);
+  } catch {
+    return null;
+  }
+}
+
+function withNarration(db: GrowthDb, itemId: string, narration: string, title?: string) {
   const row = db.prepare("SELECT copy_json FROM items WHERE id = ?").get(itemId) as { copy_json?: string } | undefined;
   const copy = emptyCopy();
   try {
@@ -546,7 +627,8 @@ function withNarration(db: GrowthDb, itemId: string, narration: string) {
   } catch {
     /* keep the empty copy */
   }
-  copy.article = { ...copy.article, body: narration };
+  copy.article = { ...copy.article, body: narration, ...(title ? { title } : {}) };
+  if (title && copy.youtube) copy.youtube = { ...copy.youtube, title };
   return copy;
 }
 
