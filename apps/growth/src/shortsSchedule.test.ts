@@ -122,7 +122,10 @@ describe("shorts schedule", () => {
     expect(String(kitchen?.brief.instructions)).toContain("15 to 20");
     expect(kitchen?.brief.durationSeconds).toBe(20);
     expect(product?.title.toLowerCase()).not.toMatch(/herb|produce|fridge|leftover/);
-    expect(String(product?.brief.sourceText)).toMatch(/pinned comment/i);
+    expect(String(product?.brief.sourceText)).toMatch(/make yours free at reelmino/i);
+    expect(String(product?.brief.instructions)).toContain("LOCKED NARRATION");
+    expect(String(product?.brief.instructions)).not.toMatch(/follow for one fix/i);
+    expect(product?.brief.branding).toMatchObject({ websiteUrl: "https://reelmino.com" });
     expect(String(product?.brief.instructions)).toContain("Do not make a kitchen");
     const music = briefForScheduledShort({
       kind: "kitchen",
@@ -226,9 +229,78 @@ describe("shorts schedule", () => {
     await advanceShortsSchedule(ctx, deps);
     await advanceShortsSchedule(ctx, deps);
     await advanceShortsSchedule(ctx, deps);
-    expect(submits).toHaveLength(3);
+    await advanceShortsSchedule(ctx, deps);
+    expect(submits).toHaveLength(4);
     const skipped = retry.db.prepare("SELECT status FROM shorts_slots WHERE slot_key LIKE '%16:00'").get() as { status: string };
     expect(skipped.status).toBe("skipped");
+  });
+
+  it("retries a failed Reelmino run at once and stops on a provider billing failure", async () => {
+    rememberEnv();
+    delete process.env.SHORTS_SCHEDULE_REELMINO;
+    delete process.env.SHORTS_DAILY_CAP;
+    const opened = db();
+    channel(opened.db, "product", "reelminoapp", REELMINO_CHANNEL_ID);
+    const ctx = { db: opened.db, key: Buffer.alloc(32), mediaDir: opened.dir, publicBase: "http://127.0.0.1:4180" };
+    const briefs: Array<Record<string, unknown>> = [];
+    const notes: string[] = [];
+    let state = { status: "FAILED", failed: true, error: "render: clip timed out", billing: false };
+    const deps = {
+      now: at("2026-11-17", "15:00"),
+      submitBrief: async (brief: Record<string, unknown>) => {
+        briefs.push(brief);
+        return `run-${briefs.length}`;
+      },
+      runState: async () => state,
+      downloadFinal: async () => null,
+      log: (line: string) => notes.push(line)
+    };
+    await advanceShortsSchedule(ctx, deps);
+    expect(briefs).toHaveLength(1);
+    await advanceShortsSchedule(ctx, deps);
+    expect(briefs).toHaveLength(2);
+    expect(notes.join(" ")).toMatch(/failed in production/);
+    expect(String(briefs[0]?.instructions)).toContain("LOCKED NARRATION");
+    state = { status: "FAILED", failed: true, error: "brief: 402 prepayment credits are depleted", billing: true };
+    await advanceShortsSchedule(ctx, deps);
+    expect(briefs).toHaveLength(2);
+    const row = opened.db.prepare("SELECT status, error FROM shorts_slots WHERE slot_key LIKE '%16:00'").get() as { status: string; error: string };
+    expect(row.status).toBe("skipped");
+    expect(row.error).toMatch(/billing/);
+  });
+
+  it("checks the spoken product narration as it is and keeps a title it supports", async () => {
+    rememberEnv();
+    delete process.env.SHORTS_SCHEDULE_REELMINO;
+    delete process.env.SHORTS_DAILY_CAP;
+    const opened = db();
+    channel(opened.db, "product", "reelminoapp", REELMINO_CHANNEL_ID);
+    const ctx = { db: opened.db, key: Buffer.alloc(32), mediaDir: opened.dir, publicBase: "http://127.0.0.1:4180" };
+    let planned = "";
+    const published: string[] = [];
+    await advanceShortsSchedule(ctx, {
+      now: at("2026-11-17", "15:00"),
+      submitBrief: async (brief) => { planned = String(brief.sourceText); return "run-1"; },
+      downloadFinal: async () => null,
+      runState: async () => ({ status: "RUNNING", failed: false, error: "", billing: false }),
+      log: () => undefined
+    });
+    await advanceShortsSchedule(ctx, {
+      now: at("2026-11-17", "15:05"),
+      submitBrief: async () => "run-2",
+      downloadFinal: async () => ({ filename: "ready.mp4", narration: planned }),
+      runState: async () => ({ status: "COMPLETED", failed: false, error: "", billing: false }),
+      publish: async (itemId) => {
+        const row = opened.db.prepare("SELECT title, copy_json FROM items WHERE id = ?").get(itemId) as { title: string; copy_json: string };
+        published.push(row.title, JSON.parse(row.copy_json).article.body);
+        return { id: "job", status: "published", remotePostId: "vid", remoteUrl: "https://youtu.be/vid" };
+      },
+      comment: async () => undefined,
+      log: () => undefined
+    });
+    expect(published[1]).toBe(planned);
+    expect(published[1]).not.toMatch(/subscribe|follow for one fix/i);
+    expect(published[0]?.length).toBeGreaterThan(10);
   });
 
   it("asks YouTube to post the example prompt after a product upload", async () => {

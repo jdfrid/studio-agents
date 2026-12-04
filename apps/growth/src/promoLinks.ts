@@ -93,7 +93,7 @@ export function promoCommentText(input: {
     : "";
   if (input.kind === "product") {
     const prompt = (input.script ?? "").split(/\n+/).map((line) => line.trim()).find(Boolean) ?? "";
-    const base = prompt ? `${prompt}\n${SITE}` : SITE;
+    const base = prompt ? `${prompt}\nMake yours free: ${SITE}` : `Make yours free: ${SITE}`;
     if (!cta || base.includes(watchUrl(promo!.videoId))) return base.slice(0, 10000);
     return `${base}\n\n${cta}`.slice(0, 10000);
   }

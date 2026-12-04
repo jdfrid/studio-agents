@@ -87,7 +87,7 @@ describe("shorts growth template", () => {
       kind: "product"
     });
     expect(product).toContain("https://reelmino.com");
-    expect(shortsProductionNotes({ kind: "product", language: "en" })).toContain("one sentence");
+    expect(shortsProductionNotes({ kind: "product", language: "en" })).toContain("result first");
     expect(shortsProductionNotes({ kind: "kitchen", language: "he" })).toContain("תפסיקו");
   });
 
@@ -190,8 +190,9 @@ describe("product feature demos", () => {
     expect(first?.featureId).toBe("branding");
     expect(first?.businessId).toBe("bakery");
     expect(first?.title.length).toBeLessThanOrEqual(60);
-    expect(first?.script.startsWith(first.prompt)).toBe(true);
+    expect(first?.script.split("\n")[0]).toMatch(/bakery/i);
     expect(first?.script).toContain(first?.featureName);
+    expect(first?.script).toMatch(/make yours free at reelmino/i);
     expect(first?.comment).toContain("https://reelmino.com");
     expect(first?.comment).toContain("Bakery in Tel Aviv");
     const second = nextProductDemo({
@@ -238,7 +239,7 @@ describe("product feature demos", () => {
       title: demo.title,
       script: `Bakery in Tel Aviv, weekend sale 20% off.\nReelmino runs automatic branding for this bakery.`
     });
-    expect(noCta.reasons.join(" ")).toMatch(/pinned-comment/i);
+    expect(noCta.reasons.join(" ")).toMatch(/call to action/i);
     const dup = gate({
       channel: "product",
       requireProductDemo: true,
@@ -266,8 +267,7 @@ describe("product feature demos", () => {
     expect(kitchenRelevantPhrase("How to keep fresh herbs alive")).toBe(true);
     const missing = "Reelmino runs automatic branding for this bakery.";
     const fitted = fitShortScript(missing, "product");
-    expect(fitted).toMatch(/try it with your sentence/i);
-    expect(fitted).toMatch(/pinned comment/i);
+    expect(fitted).toMatch(/make yours free at reelmino/i);
     expect(estimateSpokenSeconds(fitted)).toBeLessThanOrEqual(22);
     expect(incompleteLines(fitted)).toEqual([]);
     const features = [0, 1, 2].map((salt) => nextProductDemo({ recent: [], salt })?.featureId);
@@ -336,3 +336,40 @@ describe("product feature demos", () => {
     expect(estimateSpokenSeconds(product)).toBeLessThanOrEqual(22);
   });
 });
+
+describe("result-first product shorts", () => {
+  it("passes the gate for every feature and business, within the word and line budget", async () => {
+    const { productScriptProblems, PRODUCT_SCRIPT_MAX_WORDS, PRODUCT_LINE_MAX_CHARS } = await import("../shortsGrowth.js");
+    for (const feature of PRODUCT_FEATURES) {
+      for (const business of PRODUCT_BUSINESSES) {
+        const demo = buildProductDemo(feature, business);
+        expect(productScriptProblems(demo.script, demo.title)).toEqual([]);
+        expect(demo.lines).toHaveLength(3);
+        expect(demo.lines[0]).toContain(business.label.split(" ")[0]!);
+        expect(demo.script.split(/\s+/).length).toBeLessThanOrEqual(PRODUCT_SCRIPT_MAX_WORDS);
+        for (const line of demo.lines) expect(line.length).toBeLessThanOrEqual(PRODUCT_LINE_MAX_CHARS);
+        const verdict = gate({ channel: "product", requireProductDemo: true, title: demo.title, description: demo.description, script: demo.script, durationSeconds: 23.5 });
+        expect(verdict.decision).toBe("publish");
+        expect(verdict.description).toContain("https://reelmino.com");
+      }
+    }
+  });
+
+  it("accepts a hyphenated feature name and the legacy call to action", async () => {
+    const { scriptNamesFeature, hasProductCta } = await import("../shortsGrowth.js");
+    expect(scriptNamesFeature("One aspect ratio switch made it wide.")).toBe(true);
+    expect(scriptNamesFeature("ratio switch")).toBe(false);
+    expect(hasProductCta("Try it with your sentence - link in pinned comment.")).toBe(true);
+    expect(hasProductCta("Make yours free at Reelmino dot com.")).toBe(true);
+    expect(hasProductCta("Follow for one fix a day.")).toBe(false);
+  });
+
+  it("round-trips a narration lock through the brief instructions", async () => {
+    const { formatNarrationLock, lockedNarrationLines } = await import("../shortsGrowth.js");
+    const demo = buildProductDemo(PRODUCT_FEATURES[2]!, PRODUCT_BUSINESSES[3]!);
+    const text = `Some direction. ${formatNarrationLock(demo.lines)}`;
+    expect(lockedNarrationLines(text)).toEqual(demo.lines);
+    expect(lockedNarrationLines("no lock here")).toEqual([]);
+  });
+});
+
