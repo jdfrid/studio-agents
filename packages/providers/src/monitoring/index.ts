@@ -422,6 +422,14 @@ async function upsertAlert(input: {
     existing.severity !== input.severity ||
     !existing.pushSentAt ||
     now.getTime() - existing.pushSentAt.getTime() >= cooldownMs;
+  // Capacity emails (e.g. "Gemini credit is depleted") repeat at most every few hours, even if
+  // a health check briefly resolved the alert in between.
+  const emailCooldownMs = Number(process.env.PROVIDER_ALERT_EMAIL_COOLDOWN_MS ?? 3 * 3_600_000);
+  const emailedRecently =
+    Boolean(input.emailSubject) &&
+    Boolean(existing?.pushSentAt) &&
+    existing!.severity === input.severity &&
+    now.getTime() - existing!.pushSentAt!.getTime() < emailCooldownMs;
   const alert = await prisma.providerAlert.upsert({
     where: { fingerprint: key },
     create: {
@@ -448,12 +456,12 @@ async function upsertAlert(input: {
       recommendedAction: recommendedAction(input.provider, input.severity, input.code),
       metadata: { technicalMessage: redact(input.message), errorCode: input.code },
       sourceEvent: input.sourceEvent,
-      ...(shouldPush ? { pushSentAt: null } : {})
+      ...(shouldPush && !emailedRecently ? { pushSentAt: null } : {})
     }
   });
   if (shouldPush) {
     await sendPushForAlert(alert.id).catch(() => undefined);
-    if (input.emailSubject) {
+    if (input.emailSubject && !emailedRecently) {
       await sendCapacityEmail(input.emailSubject, alert.message).catch((error) => {
         console.error("capacity alert email failed", error);
       });
@@ -569,10 +577,18 @@ export async function persistProviderReading(reading: ProviderReading) {
       emailSubject: notice.subject
     });
   } else {
-    await prisma.providerAlert.updateMany({
-      where: { monitorId: monitor.id, sourceEvent: "capacity", status: { in: ["OPEN", "ACKNOWLEDGED"] } },
-      data: { status: "RESOLVED", resolvedAt: new Date() }
-    });
+    // A plain health check (e.g. Gemini's model list) cannot see prepaid credit. Do not close
+    // the "cannot produce" alert on it while a billing failure is still unexplained.
+    const stillBlocked =
+      reading.source !== "runtime_event" &&
+      !(reading.value !== null && reading.value > 0) &&
+      (await unrecoveredBillingFailureAt(reading.provider, 24 * 3_600_000).catch(() => null)) !== null;
+    if (!stillBlocked) {
+      await prisma.providerAlert.updateMany({
+        where: { monitorId: monitor.id, sourceEvent: "capacity", status: { in: ["OPEN", "ACKNOWLEDGED"] } },
+        data: { status: "RESOLVED", resolvedAt: new Date() }
+      });
+    }
   }
   const severity = severityForReading(reading, {
     warning: monitor.warningThreshold,
@@ -1258,4 +1274,109 @@ export async function pollProviderMonitors(
       }
     })
   );
+}
+
+/**
+ * Time of the newest runtime billing failure (402 / "credits depleted") for a provider that
+ * nothing has since proven fixed, or null. Proof is a healthy reading that reports a positive
+ * value (balance APIs, or the Gemini billing probe) or, for Gemini, a stage that finished.
+ */
+export async function unrecoveredBillingFailureAt(provider: string, windowMs: number): Promise<Date | null> {
+  const since = new Date(Date.now() - windowMs);
+  const failure = await prisma.providerSnapshot.findFirst({
+    where: {
+      monitor: { provider },
+      source: "runtime_event",
+      errorCode: "billing_failure",
+      checkedAt: { gte: since }
+    },
+    orderBy: { checkedAt: "desc" },
+    select: { checkedAt: true }
+  });
+  if (!failure) return null;
+  const recovered = await prisma.providerSnapshot.findFirst({
+    where: {
+      monitor: { provider },
+      source: { not: "runtime_event" },
+      healthy: true,
+      value: { gt: 0 },
+      checkedAt: { gt: failure.checkedAt }
+    },
+    select: { id: true }
+  });
+  if (recovered) return null;
+  if (provider === "gemini") {
+    // Brief, script and audio all call Gemini; any of them finishing proves the account pays again.
+    const finished = await prisma.stageExecution.findFirst({
+      where: {
+        status: "COMPLETED",
+        stage: { in: ["brief", "script", "audio"] },
+        completedAt: { gt: failure.checkedAt }
+      },
+      select: { id: true }
+    });
+    if (finished) return null;
+  }
+  return failure.checkedAt;
+}
+
+/**
+ * While Gemini has an unrecovered billing failure from the last day, send one tiny request
+ * (a few tokens, well under a thousandth of a cent) to learn whether credit is back. Success
+ * records a healthy reading that lifts the create-video block; another 402 keeps it in place.
+ */
+export async function probeGeminiBillingIfBlocked(): Promise<"skipped" | "recovered" | "still_blocked" | "error"> {
+  const key = process.env.GEMINI_API_KEY ?? process.env.GOOGLE_AI_API_KEY ?? process.env.GOOGLE_API_KEY ?? "";
+  if (!key || process.env.GEMINI_BILLING_PROBE === "0") return "skipped";
+  const blockedAt = await unrecoveredBillingFailureAt("gemini", 24 * 3_600_000).catch(() => null);
+  if (!blockedAt) return "skipped";
+  const { geminiBaseUrl, geminiModels } = await import("../gemini/common.js");
+  const model = process.env.GEMINI_BILLING_PROBE_MODEL?.trim() || geminiModels().text;
+  const url = `${geminiBaseUrl()}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20_000);
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: [{ text: "ok" }] }],
+        generationConfig: { maxOutputTokens: 1, temperature: 0 }
+      }),
+      signal: controller.signal
+    });
+    const text = await response.text().catch(() => "");
+    if (response.ok) {
+      await persistProviderReading({
+        provider: "gemini",
+        displayName: "Gemini / Omni / Veo",
+        metricType: "SERVICE_HEALTH",
+        value: 1,
+        healthy: true,
+        source: "billing_probe",
+        sourceRealtime: true,
+        details: { model, probe: "generateContent", blockedSince: blockedAt.toISOString() },
+        sourceEvent: "billing_probe"
+      });
+      return "recovered";
+    }
+    const lower = text.toLowerCase();
+    const billing =
+      response.status === 402 ||
+      /prepayment|credits are depleted|billing|insufficient/.test(lower);
+    if (billing) {
+      await recordProviderFailure({
+        provider: "gemini",
+        code: "billing_failure",
+        message: `${response.status} ${text.slice(0, 600)}`,
+        sourceEvent: "billing_probe"
+      });
+      return "still_blocked";
+    }
+    return "error";
+  } catch {
+    return "error";
+  } finally {
+    clearTimeout(timer);
+  }
 }

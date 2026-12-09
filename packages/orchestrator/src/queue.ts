@@ -25,8 +25,9 @@ export function queueFor(stage: StageName): Queue {
   const opts: QueueOptions = {
     connection: redisConnection() as QueueOptions["connection"],
     defaultJobOptions: {
-      attempts: 3,
-      backoff: { type: "exponential", delay: 5000 },
+      attempts: 4,
+      // 15s, 30s, 60s — long enough for a provider rate-limit window or a 5xx blip to pass.
+      backoff: { type: "exponential", delay: 15_000 },
       removeOnComplete: 200,
       removeOnFail: 200
     }
@@ -41,9 +42,27 @@ export interface StageJobData {
   stage: StageName;
 }
 
-function attemptsFor(stage: StageName): number {
+export function attemptsFor(stage: StageName): number {
   // Paid API stages must not auto-retry — a concat failure would re-bill every scene clip.
-  return stage === "render" || stage === "asset" ? 1 : 3;
+  return stage === "render" || stage === "asset" ? 1 : 4;
+}
+
+/** Worker lock / expected upper bound per stage (ms). Shared with the stuck-run watchdog. */
+export const STAGE_TIMEOUTS_MS: Record<StageName, number> = {
+  brief: 600_000,
+  script: 300_000,
+  audio: 600_000,
+  asset: 600_000,
+  package: 60_000,
+  render: 1_800_000,
+  series: 900_000
+};
+
+/** Whether BullMQ still holds a live job (queued, delayed or running) for this run's stage. */
+export async function hasLiveStageJob(runId: string, stage: StageName): Promise<boolean> {
+  const queue = queueFor(stage);
+  const jobs = await queue.getJobs(["active", "waiting", "delayed", "prioritized", "waiting-children"], 0, 500);
+  return jobs.some((job) => (job?.data as StageJobData | undefined)?.runId === runId);
 }
 
 /**

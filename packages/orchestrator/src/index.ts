@@ -12,3 +12,5 @@ export * from "./alignDubbing.js";
 export * from "./distribution/index.js";
 export * from "./automation/index.js";
 export * from "./automation/queue.js";
+export * from "./failureClassifier.js";
+export * from "./watchdog.js";

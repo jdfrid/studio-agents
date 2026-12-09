@@ -1,8 +1,8 @@
-import { prisma } from "@studio/infra-prisma";
 import { getRenderProfile, profileVideoPerSecondUsd, type RenderProfileId } from "@studio/shared";
 import {
   createDefaultMonitorAdapters,
   persistProviderReading,
+  unrecoveredBillingFailureAt,
   type ProviderMonitorAdapter,
   type ProviderReading
 } from "./index.js";
@@ -84,7 +84,7 @@ function cacheTtlMs(): number {
 
 /** Runtime billing failures (worker saw "insufficient credit" / 402) block new runs for this window. */
 function billingFailureWindowMs(): number {
-  return Math.max(60_000, Number(process.env.SERVICE_CAPACITY_BILLING_WINDOW_MS ?? 600_000) || 600_000);
+  return Math.max(60_000, Number(process.env.SERVICE_CAPACITY_BILLING_WINDOW_MS ?? 1_800_000) || 1_800_000);
 }
 
 async function readWithTimeout(adapter: ProviderMonitorAdapter, ms: number): Promise<ProviderReading | null> {
@@ -104,29 +104,7 @@ async function readWithTimeout(adapter: ProviderMonitorAdapter, ms: number): Pro
 }
 
 async function recentBillingFailure(provider: string): Promise<boolean> {
-  const since = new Date(Date.now() - billingFailureWindowMs());
-  const failure = await prisma.providerSnapshot.findFirst({
-    where: {
-      monitor: { provider },
-      source: "runtime_event",
-      errorCode: "billing_failure",
-      checkedAt: { gte: since }
-    },
-    orderBy: { checkedAt: "desc" },
-    select: { checkedAt: true }
-  });
-  if (!failure) return false;
-  const recovered = await prisma.providerSnapshot.findFirst({
-    where: {
-      monitor: { provider },
-      source: { not: "runtime_event" },
-      healthy: true,
-      value: { gt: 0 },
-      checkedAt: { gt: failure.checkedAt }
-    },
-    select: { id: true }
-  });
-  return !recovered;
+  return (await unrecoveredBillingFailureAt(provider, billingFailureWindowMs())) !== null;
 }
 
 /**
