@@ -18,7 +18,10 @@ apps/mobile-admin/android/*.keystore
 .DS_Store
 renders/
 tmp/
-.cursor/
+.cursor/*
+!.cursor/mcp.json
+!.cursor/rules/
+!.cursor/rules/**
 studio-agents/
 
 # Promo kit: large media + scratch (session token lives in .tmp-frames)

@@ -15,7 +15,8 @@ import {
   type PackageOutput,
   type SceneTimelineEntry,
   type ScriptOutput,
-  filmStylePromptClause
+  filmStylePromptClause,
+  veoUserRequirements
 } from "@studio/shared";
 import { geminiModels } from "@studio/providers";
 
@@ -85,7 +86,7 @@ export const packageAgent: Agent<PackageInput, PackageOutput> = {
           speakerName: scene.speakerName ?? null,
           multiCast: Boolean(script.characterBible && /(?:and|ו-|זכר|male|female|נקבה|גבר|אישה)/i.test(script.characterBible)),
           styleLock: filmStylePromptClause(brief.creative?.filmStyle),
-          userRequirements: brief.instructions
+          userRequirements: veoUserRequirements(brief.instructions)
         }),
         referenceImagePrompt: scene.referenceImagePrompt ?? null,
         firstFramePrompt: scene.firstFramePrompt ?? null,

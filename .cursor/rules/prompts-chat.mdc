@@ -1,0 +1,6 @@
+---
+description: Search prompts.chat before writing or changing prompts
+alwaysApply: true
+---
+
+Before writing or changing any prompt or agent instructions in this repo, search prompts.chat (MCP server https://prompts.chat/api/mcp) for a relevant prompt and use it as a base.

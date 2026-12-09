@@ -12,9 +12,9 @@ Per channel, in `packages/shared/src/shortsGrowth.ts`:
 | --- | --- | --- |
 | Handle match | handle, name, or URL contains `kitchentips` | every other YouTube channel |
 | Length | 15–20 seconds. Hard maximum 25, including the end card. A saved 30-second short is produced at 20. | same |
-| Second 0 | A concrete problem: “Stop …” or “Your … dies in a few days because …” | The exact one-sentence prompt being typed, for example “Bakery in Tel Aviv, weekend sale 20% off.” No logo and no greeting. |
-| Body | One idea, two or three steps, each with a before and after | 1.5–8s: Reelmino generating (progress, branding, scenes). 8–17s: the finished business video. |
-| Ending | The last spoken line repeats the opening line so the video loops. No “Visit our website” and no “Click Subscribe”. Optional line, under 2 seconds: “Follow for one fix a day.” | Last 2s: “Try it with your sentence - link in pinned comment.” Then cut back to the prompt so it loops. |
+| Second 0 | A concrete problem: “Stop …” or “Your … dies in a few days because …” | Opening beat: the owner's pain or a surprising result for this business. On-screen text is at most 6 words. No logo and no greeting. |
+| Body | One idea, two or three steps, each with a before and after | Before and after of the one rotated feature working on that one business. |
+| Ending | The last spoken line repeats the opening line so the video loops. No “Visit our website” and no “Click Subscribe”. Optional line, under 2 seconds: “Follow for one fix a day.” | Closing beat: the finished video, with on-screen text “Try it free at reelmino.com”. The spoken line stays “Make yours free at Reelmino dot com.” |
 | Title | At most 60 characters, the phrase someone would type, same language as the audio, and about this video | A search phrase for that feature, such as “AI video ad for a bakery in 60 seconds” or “Turn one sentence into a branded video”. |
 | Description | One or two sentences from the video, then 3–5 hashtags (`#Shorts` plus topical tags). A light “Made with Reelmino.” No site link. | One or two sentences about the feature, `https://reelmino.com`, and 3–5 hashtags. |
 | Speech | The name is written Reelmino. Speech says “Rihlmeenoh” (English) or “רילמינו” (Hebrew), never “Real Mino”. | same |
@@ -29,7 +29,7 @@ Edit the `weight` on a feature to show it more often. Higher weight is offered f
 
 ## Product demos
 
-A product Short is one feature and one business. The spoken script is the example sentence, the feature name, the finished video, the line “Try it with your sentence - link in pinned comment.”, then the example sentence again so the edit can loop.
+A product Short is one feature and one business. The script agent writes the video prompt from `packages/shared/src/prompts/reelminoappShortsPrompt.ts`, filled with that business, its city when the catalog names one, the rotated feature, and the length (default 20 seconds). The spoken script stays three locked lines: the result, the feature name, and “Make yours free at Reelmino dot com.” The quality gate still checks those lines. On-screen text in the last beat is “Try it free at reelmino.com”.
 
 The result beat is a Veo stand-in inside that same Reelmino render. The brief sets `resultSegment.source` to `veo-stand-in`, stores the example prompt, and sets `swapLater: true`. The growth host does not have a way to upload a second finished mp4 into the studio timeline, so a real export of the example prompt is not spliced in automatically. Replace the result beat later with that export when you have it.
 
