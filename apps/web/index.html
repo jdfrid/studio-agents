@@ -18,10 +18,10 @@
     </script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>Reelmino — Your story. Now in motion.</title>
+    <title>Reelmino — Type one sentence, get a video ad. First video free.</title>
     <meta
       name="description"
-      content="An AI video studio for your business. Describe the story, add optional materials, and get a publish-ready video."
+      content="Type one sentence about your business and get a ready-to-post video ad with script, voiceover, scenes and captions. Your first video is free."
     />
     <meta name="robots" content="index,follow" />
     <link rel="canonical" href="https://reelmino.com/" />
@@ -32,19 +32,24 @@
     <meta property="og:site_name" content="Reelmino" />
     <meta property="og:locale" content="en_US" />
     <meta property="og:locale:alternate" content="he_IL" />
-    <meta property="og:title" content="Reelmino — Your story. Now in motion." />
+    <meta property="og:title" content="Reelmino — Type one sentence, get a video ad. First video free." />
     <meta
       property="og:description"
-      content="An AI video studio for your business. Describe the story, add optional materials, and get a publish-ready video."
+      content="Type one sentence about your business and get a ready-to-post video ad with script, voiceover, scenes and captions. Your first video is free."
     />
     <meta property="og:url" content="https://reelmino.com/" />
-    <meta property="og:image" content="https://reelmino.com/brand/app-icon.svg" />
-    <meta name="twitter:card" content="summary" />
-    <meta name="twitter:title" content="Reelmino — Your story. Now in motion." />
+    <meta property="og:image" content="https://reelmino.com/og-image.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Reelmino: one sentence in, a video ad out. Your first video is free." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://reelmino.com/og-image.jpg" />
+    <meta name="twitter:title" content="Reelmino — Type one sentence, get a video ad. First video free." />
     <meta
       name="twitter:description"
-      content="An AI video studio for your business. Describe the story, add optional materials, and get a publish-ready video."
+      content="Type one sentence about your business and get a ready-to-post video ad with script, voiceover, scenes and captions. Your first video is free."
     />
+    <link rel="preload" as="image" href="/samples/hero-poster.webp" type="image/webp" />
     <link rel="icon" type="image/svg+xml" href="/brand/app-icon.svg" />
     <link rel="icon" type="image/png" href="/favicon.png?v=reelmino" />
     <link rel="apple-touch-icon" href="/favicon.png?v=reelmino" />
@@ -65,13 +70,13 @@
             "applicationCategory": "MultimediaApplication",
             "operatingSystem": "Web",
             "url": "https://reelmino.com/",
-            "description": "AI video studio that turns a short story and optional brand materials into a publish-ready business video.",
+            "description": "AI video studio that turns one sentence about a business into a ready-to-post video ad. The first video is free.",
             "offers": {
               "@type": "AggregateOffer",
-              "priceCurrency": "ILS",
-              "lowPrice": "30",
+              "priceCurrency": "USD",
+              "lowPrice": "0",
               "highPrice": "600",
-              "availability": "https://schema.org/PreOrder"
+              "availability": "https://schema.org/InStock"
             }
           }
         ]
@@ -81,7 +86,16 @@
   <body>
     <!-- Google Tag Manager (noscript) -->
     <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-PZC7RWBD" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
-    <div id="root"></div>
+    <div id="root">
+      <main style="max-width:960px;margin:0 auto;padding:48px 20px;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#173d35;background:#f6f7f2">
+        <p style="display:inline-block;margin:0;padding:6px 14px;border-radius:999px;background:#d9f279;font-weight:700">Your first video is free</p>
+        <h1 style="font-size:2.4rem;line-height:1.15;margin:18px 0 12px">Type one sentence about your business. Get a ready-to-post video ad.</h1>
+        <p style="font-size:1.1rem;line-height:1.6;color:#4f5f57">Reelmino writes the script, records the voiceover, builds the scenes and captions, and adds your brand. Download an MP4 for Instagram Reels, TikTok and YouTube Shorts. Your first video is free; after that a video costs $3, or 30 videos a month for $75.</p>
+        <p><a href="/" style="display:inline-block;padding:14px 22px;border-radius:12px;background:#173d35;color:#fff;font-weight:700;text-decoration:none">Make my first video free</a></p>
+        <img src="/samples/hero-poster.webp" alt="A video ad made with Reelmino for a restaurant" width="270" height="480" style="border-radius:20px;margin-top:12px" />
+        <noscript><p>Reelmino needs JavaScript to create videos.</p></noscript>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

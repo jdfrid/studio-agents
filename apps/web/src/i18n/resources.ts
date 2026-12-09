@@ -15,6 +15,7 @@ export const resources = {
       },
       launch: {
         badge: "השקה",
+        free: "סרטון ראשון = חינם",
         single: "סרטון בודד = $3",
         monthly: "לחודש: 30 סרטונים = $75",
         yearly: "לחודש בתשלום שנתי = $600"
@@ -101,6 +102,49 @@ export const resources = {
         }
       },
       landing: {
+        v2: {
+          freePill: "הסרטון הראשון בחינם · בלי כרטיס אשראי",
+          title: "כותבים משפט אחד על העסק.",
+          titleAccent: "מקבלים סרטון פרסום מוכן לפרסום.",
+          subtitle: "תסריט, קריינות, סצנות, כתוביות והמיתוג שלכם — הכול נעשה בשבילכם תוך דקות. הסרטון הראשון בחינם.",
+          tryLabel: "מה העסק שלכם עושה?",
+          tryPlaceholder: "למשל: פיצרייה משפחתית בחיפה עם מבצע 1+1 בימי שלישי",
+          tryEmpty: "כתבו קודם משפט קצר על העסק.",
+          tryHint: "נשמור את הרעיון, תתחברו עם Google או מייל, והסטודיו ייפתח כשהוא כבר ממולא.",
+          signupFirst: "או פשוט להירשם",
+          cta: "ליצור את הסרטון הראשון בחינם",
+          examplesLabel: "דוגמאות",
+          examples: {
+            cafe: { label: "בית קפה", idea: "בית קפה שכונתי עם קרואסונים טריים ומבצע הפוך של בוקר" },
+            salon: { label: "מספרה", idea: "מספרה עם מבצע בליאז' לחודש הזה" },
+            gym: { label: "חדר כושר", idea: "סטודיו כושר בוטיק עם חודש ראשון בחצי מחיר למצטרפים חדשים" },
+            bakery: { label: "מאפייה", idea: "מאפייה משפחתית עם לחם מחמצת טרי בכל בוקר" }
+          },
+          heroVideoLabel: "סרטון פרסום אמיתי שנוצר ב-Reelmino למסעדה",
+          heroNoteTitle: "נוצר ב-Reelmino",
+          heroNoteBody: "משפט אחד ← סרטון למסעדה",
+          samplesEyebrow: "תוצאות אמיתיות",
+          samplesTitle: "סרטוני פרסום שנוצרו ב-Reelmino",
+          samplesLead: "כל אחד מהם התחיל ממשפט אחד. לחצו לצפייה עם קול.",
+          samples: {
+            restaurant: "מסעדה · ערב פסטה",
+            salon: "מספרה · מבצע בליאז'",
+            gym: "חדר כושר · חודש ראשון בחצי",
+            realestate: "נדל\"ן · דירה מול הים",
+            shop: "חנות אונליין · משלוח חינם"
+          },
+          processTitle: "ממשפט אחד לסרטון מוכן ב-3 שלבים",
+          steps: {
+            describeTitle: "מתארים את העסק",
+            describeBody: "משפט אחד מספיק. אפשר להוסיף תמונות, לוגו או צבעים.",
+            reviewTitle: "בודקים תסריט וסצנות",
+            reviewBody: "רואים מה ייווצר לפני ההפקה. מאשרים או משנים.",
+            publishTitle: "מורידים ומפרסמים",
+            publishBody: "מקבלים MP4 עם קריינות וכתוביות ל-Reels, TikTok ו-Shorts."
+          },
+          pricingTitle: "מתחילים בחינם. משלמים רק כשרוצים עוד.",
+          closeTitle: "סרטון הפרסום הראשון שלכם בחינם. צריך רק משפט אחד."
+        },
         homeLabel: "Reelmino — דף הבית",
         siteNav: "ניווט באתר",
         howItWorks: "איך זה עובד",
@@ -116,7 +160,7 @@ export const resources = {
         benefitsLabel: "יתרונות",
         guided: "תהליך מודרך, בעברית",
         productAndCharacters: "התמונות והמיתוג שלכם",
-        brandingAndCaptions: "קרדיטים ברורים, בלי מסלול חינם שמסתיר עלויות",
+        brandingAndCaptions: "הסרטון הראשון בחינם — ואחר כך קרדיטים ברורים",
         previewLabel: "תצוגה מקדימה של המערכת",
         platforms: { web: "לאתר ולמצגת" },
         posters: {
@@ -183,7 +227,7 @@ export const resources = {
         plans: {
           eyebrow: "מחירון ברור",
           title: "קרדיטים, לא הפתעות",
-          lead: "סרטון עד 30 שניות עולה 40 קרדיטים. סנכרון שפתיים מוסיף 20. המנויים נותנים 30 סרטונים בכל חודש.",
+          lead: "הסרטון הראשון בחינם בהרשמה. אחר כך, סרטון עד 30 שניות עולה 40 קרדיטים ($3). סנכרון שפתיים מוסיף 20. המנויים נותנים 30 סרטונים בכל חודש.",
           popular: "המשתלם ביותר",
           vat: "המחירים בדולר ארה״ב. מס מקומי עשוי להתווסף בעמוד התשלום, לפי המדינה.",
           payg: {
@@ -456,6 +500,7 @@ export const resources = {
       },
       launch: {
         badge: "Launch",
+        free: "First video = free",
         single: "Single video = $3",
         monthly: "Monthly: 30 videos = $75",
         yearly: "Monthly, paid yearly = $600"
@@ -542,6 +587,49 @@ export const resources = {
         }
       },
       landing: {
+        v2: {
+          freePill: "Your first video is free · no card needed",
+          title: "Type one sentence about your business.",
+          titleAccent: "Get a ready-to-post video ad.",
+          subtitle: "Script, voiceover, scenes, captions and your brand — done for you in minutes. Your first video is free.",
+          tryLabel: "What does your business do?",
+          tryPlaceholder: "e.g. A family pizzeria in Austin with a Tuesday 2-for-1 deal",
+          tryEmpty: "Write one short sentence about your business first.",
+          tryHint: "We'll save your idea, you sign in with Google or email, and the studio opens with it filled in.",
+          signupFirst: "Or just sign up",
+          cta: "Make my first video free",
+          examplesLabel: "Examples",
+          examples: {
+            cafe: { label: "Cafe", idea: "A cozy neighborhood cafe with fresh croissants and a morning latte deal" },
+            salon: { label: "Salon", idea: "A hair salon offering a balayage special this month" },
+            gym: { label: "Gym", idea: "A boutique gym with first month half price for new members" },
+            bakery: { label: "Bakery", idea: "A family bakery with sourdough bread baked fresh every morning" }
+          },
+          heroVideoLabel: "A real video ad made with Reelmino for a restaurant",
+          heroNoteTitle: "Made with Reelmino",
+          heroNoteBody: "One sentence → this restaurant ad",
+          samplesEyebrow: "Real results",
+          samplesTitle: "Video ads made with Reelmino",
+          samplesLead: "Each of these started as one sentence. Tap to watch with sound.",
+          samples: {
+            restaurant: "Restaurant · pasta night",
+            salon: "Hair salon · balayage special",
+            gym: "Gym · first month half off",
+            realestate: "Real estate · sea-view listing",
+            shop: "Online shop · free shipping"
+          },
+          processTitle: "From one sentence to a finished video in 3 steps",
+          steps: {
+            describeTitle: "Describe your business",
+            describeBody: "One sentence is enough. Add photos, a logo or your colors if you want.",
+            reviewTitle: "Review the script and scenes",
+            reviewBody: "See what will be made before it renders. Approve it or tweak it.",
+            publishTitle: "Download and post",
+            publishBody: "Get an MP4 with voiceover and captions for Reels, TikTok and Shorts."
+          },
+          pricingTitle: "Start free. Pay only when you want more.",
+          closeTitle: "Your first video ad is free. It takes one sentence."
+        },
         homeLabel: "Reelmino — home",
         siteNav: "Site navigation",
         howItWorks: "How it works",
@@ -557,7 +645,7 @@ export const resources = {
         benefitsLabel: "Benefits",
         guided: "Guided workflow, in your language",
         productAndCharacters: "Your photos and branding",
-        brandingAndCaptions: "Clear credits — no free plan that hides production cost",
+        brandingAndCaptions: "Your first video is free — then clear, simple credits",
         previewLabel: "Product preview",
         platforms: { web: "Web & presentations" },
         posters: {
@@ -624,7 +712,7 @@ export const resources = {
         plans: {
           eyebrow: "Clear pricing",
           title: "Credits, not surprises",
-          lead: "A video of up to 30 seconds costs 40 credits. Lip-sync adds 20. Subscriptions include 30 videos every month.",
+          lead: "Your first video is free when you sign up. After that, a video of up to 30 seconds costs 40 credits ($3). Lip-sync adds 20. Subscriptions include 30 videos every month.",
           popular: "Best value",
           vat: "Prices are shown in US dollars. Local tax may be added at checkout depending on your country.",
           payg: {

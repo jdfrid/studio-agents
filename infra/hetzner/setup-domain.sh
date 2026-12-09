@@ -53,6 +53,7 @@ fi
 # Keep Host headers so cookies / redirects stay on the correct subdomain.
 tee /etc/caddy/Caddyfile <<EOF
 ${DOMAIN}, www.${DOMAIN} {
+    encode zstd gzip
     reverse_proxy localhost:8080 {
         header_up Host {host}
         header_up X-Forwarded-Host {host}
@@ -61,6 +62,8 @@ ${DOMAIN}, www.${DOMAIN} {
 }
 
 ${ADMIN_DOMAIN} {
+    encode zstd gzip
+    header X-Robots-Tag "noindex, nofollow"
     reverse_proxy localhost:8081 {
         header_up Host {host}
         header_up X-Forwarded-Host {host}
@@ -69,6 +72,8 @@ ${ADMIN_DOMAIN} {
 }
 
 ${GROWTH_DOMAIN} {
+    encode zstd gzip
+    header X-Robots-Tag "noindex, nofollow"
     reverse_proxy localhost:8082 {
         header_up Host {host}
         header_up X-Forwarded-Host {host}

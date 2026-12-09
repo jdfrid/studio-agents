@@ -50,6 +50,7 @@ export const en = {
   details: {
     heading: "The idea",
     help: "One description is enough to begin. Title and goal stay in adjustments.",
+    prefilledFromLanding: "We filled in the idea you typed. Check it, add details if you like, and create your free video below.",
     promptLabel: "What should the video show or achieve?",
     promptExample: "For example: A video that presents our café and invites people for coffee and pastry in the morning.",
     title: "Project name",
@@ -578,6 +579,7 @@ export const he = {
   credits: { free_one: "סרטון חינם אחד זמין", free_other: "{{count}} סרטונים חינם זמינים", noCharge: "הסרטון הנוכחי לא יפחית מהקרדיטים.", proposalUsesFree: "הכנת ההצעה משתמשת בסרטון חינם אחד. יישארו {{remaining}}. הפקת הווידאו אחרי האישור לא תגרע מכסה נוספת. סרטון חינם מוצג עם הלוגו של Reelmino והכיתוב \"נוצר באמצעות reelmino.com\".", proposalUsesCredits: "הכנת ההצעה משתמשת ב־{{count}} קרדיטים. הפקת הווידאו אחרי האישור אינה חיוב נוסף.", freeVideo: "סרטון חינם", oneCredit: "קרדיט אחד", amount: "{{count}} קרדיטים", lipSyncSurcharge: "סנכרון שפתיים מוסיף {{extra}} קרדיטים (סה״כ {{total}})." },
   details: {
     heading: "הרעיון", help: "תיאור אחד מספיק כדי להתחיל. כותרת ומטרה נשארות בהתאמות.",
+    prefilledFromLanding: "מילאנו את הרעיון שכתבתם. בדקו, הוסיפו פרטים אם תרצו, וצרו למטה את הסרטון החינמי.",
     promptLabel: "מה תרצו שהסרטון יציג או ישיג?",
     promptExample: "לדוגמה: סרטון שמציג את בית הקפה שלנו ומזמין לקפה ומאפה בבוקר.",
     title: "שם הפרויקט", titleHelp: "מוצע מהתיאור. אפשר לשנות.", titlePlaceholder: "לדוגמה: בוקר בבית הקפה",

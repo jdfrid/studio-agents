@@ -50,5 +50,6 @@ CMD ["pnpm", "--filter", "@studio/worker", "start"]
 
 FROM nginx:1.27-alpine AS web
 COPY infra/hetzner/nginx.conf /etc/nginx/conf.d/default.conf
+RUN rm -f /usr/share/nginx/html/50x.html
 COPY --from=build /app/apps/web/dist /usr/share/nginx/html
 COPY --from=build /app/apps/admin/dist /usr/share/nginx/admin

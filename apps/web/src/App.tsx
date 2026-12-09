@@ -1,14 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { trackEvent, trackVideoCreated } from "./analytics.js";
 import { AuthProvider, useAuth } from "./AuthContext.js";
 import { LandingPage } from "./LandingPage.js";
-import { Dashboard } from "./Dashboard.js";
-import { CreateVideoForm } from "./CreateVideoForm.js";
-import { RunView } from "./RunView.js";
-import { BrandPage } from "./BrandPage.js";
-import { AutomationPage } from "./AutomationPage.js";
-import { DistributionPage } from "./DistributionPage.js";
 import { AboutPage, ContactPage, LegalPage, PricingPage } from "./SitePages.js";
 import { BrandLockup } from "./BrandLockup.js";
 import { applySeo, defaultSeo } from "./seo.js";
@@ -16,6 +10,7 @@ import { PRODUCT_NAME } from "@studio/shared";
 import type { ProjectRunView } from "./types.js";
 import { LanguageSwitcher } from "./i18n/LanguageSwitcher.js";
 import { WhatsNewDialog } from "./WhatsNewDialog.js";
+import { peekPendingBrief } from "./pendingBrief.js";
 import {
   WHATS_NEW_ENTRIES,
   WHATS_NEW_STORAGE_KEY,
@@ -28,6 +23,14 @@ import {
   writeStoredDate,
   type WhatsNewEntry
 } from "./whatsNew.js";
+
+// Signed-in screens load on demand so visitors of the landing page download less JavaScript.
+const Dashboard = lazy(() => import("./Dashboard.js").then((m) => ({ default: m.Dashboard })));
+const CreateVideoForm = lazy(() => import("./CreateVideoForm.js").then((m) => ({ default: m.CreateVideoForm })));
+const RunView = lazy(() => import("./RunView.js").then((m) => ({ default: m.RunView })));
+const BrandPage = lazy(() => import("./BrandPage.js").then((m) => ({ default: m.BrandPage })));
+const AutomationPage = lazy(() => import("./AutomationPage.js").then((m) => ({ default: m.AutomationPage })));
+const DistributionPage = lazy(() => import("./DistributionPage.js").then((m) => ({ default: m.DistributionPage })));
 
 type AppView =
   | "landing"
@@ -158,6 +161,14 @@ function AppShell() {
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
+
+  // A visitor who typed an idea on the landing page goes straight to the create form after signing in.
+  useEffect(() => {
+    if (!user || !peekPendingBrief()) return;
+    if (view === "create" || view === "run") return;
+    navigate({ view: user.canCreateVideo ? "create" : "pricing", runId: null }, "replace");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
 
   useEffect(() => {
     if (view === "distribution" && user && user.role !== "ADMIN") {
@@ -340,6 +351,7 @@ function AppShell() {
         </div>
       </header>
       <main>
+        <Suspense fallback={<p className="muted">…</p>}>
         {appView === "dashboard" && (
           <Dashboard
             onNewVideo={() => {
@@ -398,6 +410,7 @@ function AppShell() {
           />
         ) : null}
         {appView === "distribution" && user.role === "ADMIN" ? <DistributionPage sourceRunId={runId} /> : null}
+        </Suspense>
       </main>
       <WhatsNewDialog
         open={whatsNewOpen}
