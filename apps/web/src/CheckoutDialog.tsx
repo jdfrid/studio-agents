@@ -6,11 +6,13 @@ import { useModalFocus } from "./useModalFocus.js";
 export function CheckoutDialog({
   checkoutUrl,
   planName,
-  onClose
+  onClose,
+  onComplete
 }: {
   checkoutUrl: string | null;
   planName: string;
   onClose: () => void;
+  onComplete?: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const open = Boolean(checkoutUrl);
@@ -18,6 +20,8 @@ export function CheckoutDialog({
   const frameRef = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
   const [completed, setCompleted] = useState(false);
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
 
   useEffect(() => {
     if (!checkoutUrl || !frameRef.current) return;
@@ -29,7 +33,10 @@ export function CheckoutDialog({
       theme: "light",
       locale: i18n.resolvedLanguage === "he" ? "he" : "en",
       onReady: () => setReady(true),
-      onComplete: () => setCompleted(true)
+      onComplete: () => {
+        setCompleted(true);
+        onCompleteRef.current?.();
+      }
     });
     return () => handle.destroy();
   }, [checkoutUrl, i18n.resolvedLanguage]);

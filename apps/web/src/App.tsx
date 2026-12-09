@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { trackEvent, trackVideoCreated } from "./analytics.js";
 import { AuthProvider, useAuth } from "./AuthContext.js";
 import { LandingPage } from "./LandingPage.js";
 import { Dashboard } from "./Dashboard.js";
@@ -358,9 +359,15 @@ function AppShell() {
           <CreateVideoForm
             key={fromRunId ?? "new"}
             sourceRunId={fromRunId}
-            onCreated={(run: ProjectRunView) => navigate({ view: "run", runId: run.id })}
+            onCreated={(run: ProjectRunView) => {
+              trackVideoCreated(user?.id, { free_videos_left: user?.freeVideosRemaining });
+              navigate({ view: "run", runId: run.id });
+            }}
             onCancel={() => navigate({ view: "dashboard", runId: null })}
-            onNeedCredits={() => navigate({ view: "pricing", runId: null })}
+            onNeedCredits={() => {
+              trackEvent("paywall_hit");
+              navigate({ view: "pricing", runId: null });
+            }}
           />
         )}
         {appView === "run" && runId ? (

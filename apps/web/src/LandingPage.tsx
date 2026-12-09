@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { trackEvent } from "./analytics.js";
 import { useAuth } from "./AuthContext.js";
 import { PricingCards } from "./PricingCards.js";
 import { PublicChrome } from "./PublicChrome.js";
@@ -23,7 +24,14 @@ export function LandingPage({ onNavigate }: { onNavigate: (path: string) => void
             </h1>
             <p className="landing-tagline">{t("landing.tagline")}</p>
             <div className="landing-hero-actions">
-              <button type="button" className="primary landing-cta" onClick={login}>
+              <button
+                type="button"
+                className="primary landing-cta"
+                onClick={() => {
+                  trackEvent("cta_click", { location: "hero" });
+                  login();
+                }}
+              >
                 {t("landing.firstVideo")}
                 <span aria-hidden>{arrow}</span>
               </button>
@@ -121,7 +129,14 @@ export function LandingPage({ onNavigate }: { onNavigate: (path: string) => void
 
         <section className="brand-banner">
           <h2>{t("landing.close.title")}</h2>
-          <button type="button" className="primary lime" onClick={login}>
+          <button
+            type="button"
+            className="primary lime"
+            onClick={() => {
+              trackEvent("cta_click", { location: "footer_banner" });
+              login();
+            }}
+          >
             {t("landing.firstVideo")}
             <span aria-hidden>{arrow}</span>
           </button>

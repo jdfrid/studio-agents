@@ -18,6 +18,13 @@ const GOOGLE_TAG = `<!-- Google Tag Manager -->
     window.dataLayer = window.dataLayer || [];
     function gtag(){dataLayer.push(arguments);}
     gtag('js', new Date());
+  </script>
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-JX95ZGHQ6Z&l=gaLayer"></script>
+  <script>
+    window.gaLayer = window.gaLayer || [];
+    window.ga4 = function () { window.gaLayer.push(arguments); };
+    window.ga4('js', new Date());
+    window.ga4('config', 'G-JX95ZGHQ6Z');
   </script>`;
 const GOOGLE_TAG_NOSCRIPT = `<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-PZC7RWBD" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>`;
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ClipboardEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { rememberAuthMethod, trackEvent } from "./analytics.js";
 import { authLoginUrl } from "./api.js";
 import { LaunchOffer } from "./LaunchOffer.js";
 import { useModalFocus } from "./useModalFocus.js";
@@ -303,7 +304,14 @@ export function LoginDialog({
             <div className="login-divider">
               <span>{t("auth.or")}</span>
             </div>
-            <a className="button-secondary login-google" href={authLoginUrl()}>
+            <a
+              className="button-secondary login-google"
+              href={authLoginUrl()}
+              onClick={() => {
+                rememberAuthMethod("google");
+                trackEvent("auth_start", { method: "google" });
+              }}
+            >
               <GoogleMark />
               {t("auth.google")}
             </a>

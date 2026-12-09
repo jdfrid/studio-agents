@@ -8,6 +8,14 @@
       function gtag(){dataLayer.push(arguments);}
       gtag('js', new Date());
     </script>
+    <!-- GA4 stream "reelmino" (G-JX95ZGHQ6Z). Own data layer so it never mixes with the Tag Manager container above. -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-JX95ZGHQ6Z&l=gaLayer"></script>
+    <script>
+      window.gaLayer = window.gaLayer || [];
+      window.ga4 = function () { window.gaLayer.push(arguments); };
+      window.ga4('js', new Date());
+      window.ga4('config', 'G-JX95ZGHQ6Z');
+    </script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Reelmino — Your story. Now in motion.</title>

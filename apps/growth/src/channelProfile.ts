@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { channelBrandingUpdate } from "@studio/providers";
-import { filterShortsHashtags, type PackageCopyInput } from "@studio/shared";
+import { filterShortsHashtags, productLink, type PackageCopyInput } from "@studio/shared";
 import { destinationsForNetwork, getConnection, getSetting, setSetting, type Destination, type GrowthDb } from "./db.js";
 
 const TAG_LIMIT = 30;
@@ -8,13 +8,13 @@ const TAG_CHARS = 500;
 
 const BRAND_DESCRIPTION = [
   "AI business video from one sentence. Type what the business wants to say and Reelmino makes a branded video ad you can publish.",
-  "https://reelmino.com"
+  productLink({ source: "youtube", content: "channel-about" })
 ].join("\n\n");
 
 const KITCHEN_DESCRIPTION = [
   "English kitchen hacks for home cooks: keep food fresh, store it properly, and fix the layout. One practical idea in every video.",
   "Made with Reelmino.",
-  "https://reelmino.com"
+  productLink({ source: "youtube", content: "kitchen-channel-about" })
 ].join("\n\n");
 
 const PRODUCT_KEYWORDS = [
@@ -148,8 +148,8 @@ export function applyVideoProfile(copy: PackageCopyInput, destination: ChannelRe
     if (!/reelmino/i.test(body)) body = body ? `${body}\n\n${mention}` : mention;
   } else if (!/reelmino\.com/i.test(body)) {
     const mention = hebrew
-      ? "Reelmino הופך משפט אחד לסרטון ממותג.\nhttps://reelmino.com"
-      : "Reelmino turns one sentence into a branded video.\nhttps://reelmino.com";
+      ? `Reelmino הופך משפט אחד לסרטון ממותג.\n${productLink({ source: "youtube", content: "description" })}`
+      : `Reelmino turns one sentence into a branded video.\n${productLink({ source: "youtube", content: "description" })}`;
     body = body ? `${body}\n\n${mention}` : mention;
   }
   const own = [...(copy.hashtags ?? []), ...(body.match(/#([\p{L}\p{N}_]+)/gu) ?? []).map((tag) => tag.slice(1))];

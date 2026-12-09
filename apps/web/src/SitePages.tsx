@@ -1,18 +1,25 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { formatNumber } from "./i18n/format.js";
 import { useTranslation } from "react-i18next";
+import { trackEvent } from "./analytics.js";
 import { apiPost } from "./api.js";
 import { useAuth } from "./AuthContext.js";
 import { CheckoutDialog } from "./CheckoutDialog.js";
 import { PricingCards } from "./PricingCards.js";
 import { PublicChrome } from "./PublicChrome.js";
 import {
+  CHECKOUT_PLANS,
   PRODUCT_EMAIL,
   checkoutCurrencyFromLocale,
   checkoutLocaleFromLanguage,
   type CheckoutPlanId
 } from "@studio/shared";
 import { enabledCheckoutPlansForUser } from "./checkoutPlans.js";
+
+function checkoutItemParams(plan: CheckoutPlanId) {
+  const item = CHECKOUT_PLANS[plan];
+  return { currency: "USD", value: item.priceUsd, plan, item_name: plan, item_interval: item.interval };
+}
 
 export function AboutPage({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { t } = useTranslation("site");
@@ -178,6 +185,7 @@ export function PricingPage({ onNavigate }: { onNavigate: (path: string) => void
         locale: checkoutLocaleFromLanguage(i18n.resolvedLanguage)
       });
       setCheckout({ url: checkoutUrl, plan });
+      trackEvent("begin_checkout", checkoutItemParams(plan));
     } catch (err) {
       setPurchaseError((err as Error).message || t("dashboard.purchaseError"));
     } finally {
@@ -219,6 +227,14 @@ export function PricingPage({ onNavigate }: { onNavigate: (path: string) => void
         checkoutUrl={checkout?.url ?? null}
         planName={checkout ? t(`landing.plans.${checkout.plan}.name`) : ""}
         onClose={() => setCheckout(null)}
+        onComplete={() => {
+          if (checkout) {
+            trackEvent("purchase", {
+              ...checkoutItemParams(checkout.plan),
+              transaction_id: `${user?.id ?? "anon"}-${checkout.plan}-${Date.now()}`
+            });
+          }
+        }}
       />
     </PublicChrome>
   );

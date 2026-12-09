@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { useTranslation } from "react-i18next";
 import { apiPost, apiGet } from "./api.js";
 import { LoginDialog } from "./LoginDialog.js";
+import { recallAuthMethod, rememberAuthMethod, trackAuthenticated, trackEvent } from "./analytics.js";
 import { clearPendingOtp, readPendingOtp, writePendingOtp } from "./pendingOtp.js";
 import type { UserView } from "@studio/shared";
 
@@ -49,6 +50,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const me = await apiGet<UserView>("/auth/me");
       setUser(me);
+      trackAuthenticated(me, recallAuthMethod());
     } catch {
       setUser(null);
     } finally {
@@ -76,12 +78,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   async function startEmail(email: string, password: string) {
     setBusy(true);
     setError("");
+    trackEvent("auth_start", { method: "email" });
     try {
       await apiPost("/auth/email/start", { email, password, locale: i18n.resolvedLanguage });
       writePendingOtp(email);
       setPendingEmail(email);
       setCodeSent(true);
+      trackEvent("otp_sent", { method: "email" });
     } catch (err) {
+      trackEvent("auth_error", { method: "email", step: "start", code: err instanceof Error ? err.message.slice(0, 40) : "unknown" });
       setError(authErrorMessage(err, t));
     } finally {
       setBusy(false);
@@ -94,9 +99,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const me = await apiPost<UserView>("/auth/email/verify", { email: pendingEmail || email, code });
       clearPendingOtp();
+      rememberAuthMethod("email");
       setUser(me);
+      trackAuthenticated(me, "email");
       closeLogin();
     } catch (err) {
+      trackEvent("auth_error", { method: "email", step: "verify", code: err instanceof Error ? err.message.slice(0, 40) : "unknown" });
       setError(authErrorMessage(err, t));
       setBusy(false);
     }
@@ -109,6 +117,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         loading,
         refresh,
         login: () => {
+          trackEvent("login_dialog_open");
           setError("");
           const pending = readPendingOtp();
           if (pending) {

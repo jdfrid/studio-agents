@@ -107,9 +107,9 @@ export function pickHashtags(title: string, tags: string[] = []): string[] {
   return out.slice(0, 3);
 }
 
-export function zernioCaption(input: { title: string; hashtags?: string[]; channelUrl: string; maxLength?: number }): string {
+export function zernioCaption(input: { title: string; hashtags?: string[]; channelUrl: string; maxLength?: number; siteLine?: string }): string {
   const title = input.title.replace(/\s+/g, " ").trim();
-  const tail = `More on YouTube: ${input.channelUrl.trim()}`;
+  const tail = [input.siteLine?.trim(), `More on YouTube: ${input.channelUrl.trim()}`].filter(Boolean).join("\n");
   let tags = pickHashtags(title, input.hashtags ?? []);
   const textOf = (heading: string, chosen: string[]) => `${heading}\n${chosen.map((tag) => `#${tag}`).join(" ")}\n${tail}`;
   let text = textOf(title, tags);
@@ -387,7 +387,9 @@ async function sendShort(
     const existing = db.prepare("SELECT status FROM growth_crossposts WHERE job_id = ? AND network = ?").get(short.jobId, `zernio:${account.platform}`) as { status?: string } | undefined;
     if (existing?.status === "posted") continue;
     const limit = account.platform === "twitter" ? 280 : undefined;
-    const content = zernioCaption({ title: short.title, hashtags: short.hashtags, channelUrl: short.channelUrl, maxLength: limit });
+    // TikTok captions cannot hold clickable links, so name the domain (the profile bio carries the tagged link).
+    const siteLine = account.platform === "tiktok" ? "Make yours free: reelmino.com" : undefined;
+    const content = zernioCaption({ title: short.title, hashtags: short.hashtags, channelUrl: short.channelUrl, maxLength: limit, siteLine });
     try {
       const result = await client.publish({ jobId: short.jobId, platform: account.platform, accountId: account.accountId, content, mediaUrl });
       writeRow(db, short.jobId, account.platform, "posted", crosspostDetail(result), now);

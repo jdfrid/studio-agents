@@ -4,6 +4,8 @@
  * script/audio agents follow the same rules.
  */
 
+import { productLink } from "./brand.js";
+
 export const SHORTS_TARGET_SECONDS = 20;
 export const SHORTS_MIN_SECONDS = 15;
 export const SHORTS_HARD_MAX_SECONDS = 25;
@@ -378,7 +380,7 @@ export function followCta(language: string): string {
 
 export function productDemoComment(promptOrScript: string): string {
   const prompt = promptOrScript.split(/\n+/).map((line) => line.trim()).find(Boolean) ?? promptOrScript.trim();
-  return `The one sentence behind this ad: ${prompt}\nMake yours free: https://reelmino.com`;
+  return `The one sentence behind this ad: ${prompt}\nMake yours free: ${productLink({ source: "youtube", content: "pinned-comment" })}`;
 }
 
 /** True when the script carries the product call to action (current or legacy wording). */
@@ -413,7 +415,7 @@ export function buildProductDemo(feature: ProductFeature, business: ProductBusin
   const description = [
     `${business.result} ${feature.line}`,
     `The one sentence typed into Reelmino: ${prompt}`,
-    "Make yours free: https://reelmino.com",
+    `Make yours free: ${productLink({ source: "youtube", content: `${feature.id}-${business.id}` })}`,
     filterShortsHashtags([feature.id, business.id, business.label, "ai", "videoad"], "en").map((tag) => `#${tag}`).join(" ")
   ].join("\n\n");
   return {
@@ -647,8 +649,8 @@ export function shortsDescription(input: {
         ? "נוצר עם Reelmino."
         : "Made with Reelmino."
       : hebrew
-        ? "צרו סרטון משלכם בחינם: https://reelmino.com"
-        : "Make yours free: https://reelmino.com";
+        ? `צרו סרטון משלכם בחינם: ${productLink({ source: "youtube", content: "description" })}`
+        : `Make yours free: ${productLink({ source: "youtube", content: "description" })}`;
   const tags = filterShortsHashtags(input.hashtags ?? wordsOf(`${input.title} ${sentences.join(" ")}`), input.language).map(
     (tag) => `#${tag}`
   );
