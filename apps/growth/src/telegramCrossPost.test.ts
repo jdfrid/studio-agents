@@ -47,7 +47,7 @@ describe("telegram channel cross-post", () => {
     expect(english).toContain("Keep herbs alive");
     expect(english).toContain("Store the stems in water.");
     expect(english).toContain("YouTube: https://www.youtube.com/watch?v=abc");
-    expect(english).toContain("https://reelmino.com");
+    expect(english).toContain("https://reelmino.com/?utm_source=telegram&utm_medium=social&utm_campaign=shorts");
     expect(english.length).toBeLessThanOrEqual(1024);
     const hebrew = telegramCrossCaption({
       title: "שמרו על העשבים",

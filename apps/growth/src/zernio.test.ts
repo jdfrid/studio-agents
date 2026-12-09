@@ -294,3 +294,11 @@ function seedBacklog(
     input.jobId
   );
 }
+
+describe("zernioCaption site line", () => {
+  it("adds the domain line above the YouTube link when asked", () => {
+    const text = zernioCaption({ title: "Hello", channelUrl: "https://youtube.com/@x", siteLine: "Make yours free: reelmino.com" });
+    expect(text).toContain("Make yours free: reelmino.com\nMore on YouTube: https://youtube.com/@x");
+    expect(zernioCaption({ title: "Hello", channelUrl: "https://youtube.com/@x" })).not.toContain("reelmino.com");
+  });
+});

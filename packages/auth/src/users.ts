@@ -175,6 +175,7 @@ function toUserView(user: {
   name: string | null;
   avatarUrl: string | null;
   role: "USER" | "ADMIN";
+  createdAt?: Date;
   subscription: {
     planType: "PAYG" | "SUBSCRIPTION" | "STARTER" | "BUSINESS";
     status: string;
@@ -195,6 +196,7 @@ function toUserView(user: {
     checkoutPlans: [],
     checkoutPlansByCurrency: { ils: [], usd: [] },
     allowDurationOver30: false,
+    createdAt: user.createdAt?.toISOString(),
     subscription: user.subscription
       ? {
           planType: user.subscription.planType,

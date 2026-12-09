@@ -1,11 +1,12 @@
-import { matchProductDemo, shortsDescription } from "@studio/shared";
+import { matchProductDemo, productLink, shortsDescription } from "@studio/shared";
 import { cleanListingBody } from "./youtubeListing.js";
 import { destinationsForNetwork, getSetting, setSetting, type GrowthDb } from "./db.js";
 import { jerusalemDayStart } from "./youtubeQuota.js";
 
 export const PROMO_MARKER = "See Reelmino do this:";
 export const PROMO_MARKER_HE = "ראו איך Reelmino";
-const SITE = "https://reelmino.com";
+const SITE = productLink({ source: "youtube", content: "pinned-comment" });
+const SITE_DESCRIPTION = productLink({ source: "youtube", content: "description" });
 const KITCHEN_CHANNEL_ID = "UCsKPN8oZJOPM4KJC4bN_ANw";
 const REELMINO_CHANNEL_ID = "UC3iee8PYICmnfO5s8viJgkQ";
 const CATALOG_TTL_MS = 24 * 60 * 60 * 1000;
@@ -77,7 +78,7 @@ export function withPromoDescription(body: string, promo: PromoVideo, language =
     : `${PROMO_MARKER} ${promo.title}\n${url}`;
   let next = body.trim();
   next = next ? `${next}\n\n${line}` : line;
-  if (!next.includes("reelmino.com")) next = `${next}\n${SITE}`;
+  if (!next.includes("reelmino.com")) next = `${next}\n${SITE_DESCRIPTION}`;
   return next.length > 5000 ? next.slice(0, 5000) : next;
 }
 

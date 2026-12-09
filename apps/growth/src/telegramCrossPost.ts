@@ -1,11 +1,12 @@
 import { stat, readFile } from "node:fs/promises";
 import path from "node:path";
+import { productLink, tagProductUrls } from "@studio/shared";
 import { retryDelayMs, ZERNIO_MAX_ATTEMPTS, zernioMinGapMs, type ZernioCrossRow } from "./zernio.js";
 import type { GrowthDb } from "./db.js";
 
 export const TELEGRAM_CAPTION_LIMIT = 1024;
 export const TELEGRAM_VIDEO_LIMIT = 50 * 1024 * 1024;
-const SITE = "https://reelmino.com";
+const SITE = productLink({ source: "telegram", content: "channel-post" });
 
 export type TelegramDelivery = "video" | "message";
 
@@ -47,9 +48,10 @@ export function telegramCrossCaption(input: {
 }): string {
   const hebrew = (input.language ?? "en").toLowerCase().startsWith("he");
   const title = input.title.replace(/\s+/g, " ").trim();
-  const description = (input.description ?? "").replace(/\s+/g, " ").trim();
+  const rawDescription = (input.description ?? "").replace(/\s+/g, " ").trim();
   const youtube = input.youtubeUrl.trim();
   const site = (input.siteUrl ?? SITE).trim();
+  const description = tagProductUrls(rawDescription, { source: "telegram", content: "channel-post" });
   const tail = `${hebrew ? "יוטיוב" : "YouTube"}: ${youtube}\n${site}`;
   const head = [title, description].filter(Boolean).join("\n\n");
   const full = head ? `${head}\n\n${tail}` : tail;

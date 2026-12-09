@@ -3,6 +3,29 @@ export const PRODUCT_NAME = "Reelmino";
 export const PRODUCT_DOMAIN = "reelmino.com";
 export const PRODUCT_URL = "https://reelmino.com";
 export const PRODUCT_EMAIL = "info@reelmino.com";
+
+export type ProductLinkOptions = {
+  /** Where the link is published: youtube, tiktok, telegram, ... */
+  source: string;
+  medium?: string;
+  campaign?: string;
+  content?: string;
+};
+
+/** reelmino.com link with consistent UTM tags, so GA4 attributes visits and signups to the channel. */
+export function productLink(options: ProductLinkOptions): string {
+  const url = new URL(PRODUCT_URL);
+  url.searchParams.set("utm_source", options.source);
+  url.searchParams.set("utm_medium", options.medium ?? "social");
+  url.searchParams.set("utm_campaign", options.campaign ?? "shorts");
+  if (options.content) url.searchParams.set("utm_content", options.content);
+  return url.toString();
+}
+
+/** Adds UTM tags to every bare reelmino.com URL in a text. Links that already carry a query are left alone. */
+export function tagProductUrls(text: string, options: ProductLinkOptions): string {
+  return text.replace(/https:\/\/(?:www\.)?reelmino\.com\/?(?=[\s)\]"'.,!]|$)/g, () => productLink(options));
+}
 export const LEGACY_PRODUCT_NAME = "Prompt2Spot";
 export const LEGACY_PRODUCT_DOMAIN = "prompt2spot.com";
 export const LEGACY_PRODUCT_URL = "https://prompt2spot.com";

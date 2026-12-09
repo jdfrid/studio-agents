@@ -68,6 +68,8 @@ export const UserViewSchema = z.object({
     })
     .default({ ils: [], usd: [] }),
   allowDurationOver30: z.boolean().optional(),
+  /** ISO time the account was created; the web app uses it to tell a sign-up from a return login in analytics. */
+  createdAt: z.string().optional(),
   subscription: SubscriptionViewSchema.nullable()
 });
 export type UserView = z.infer<typeof UserViewSchema>;
