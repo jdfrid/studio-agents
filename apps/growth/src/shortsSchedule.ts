@@ -1,11 +1,13 @@
 import { estimateSpokenSeconds, evaluateShortsGate, fitShortScript, followWinner, formatNarrationLock, hashtagsFromDescription, kitchenRelevantPhrase, KITCHEN_SERIES, KITCHEN_WINNER_SEED, matchProductDemo, nextProductDemo, nextSeriesTopic, PRODUCT_BUSINESSES, PRODUCT_FEATURES, productScriptProblems, productTitle, reelminoAppShortsLength, reelminoAppShortsPrompt, reelminoBusinessFacts, titleOverlap, seriesEpisode, seriesForTopic, seriesTitle, subscribeLine, subscribeUrl, titleFromScript, type ProductDemo, type TopicScore } from "@studio/shared";
-import { promoCommentText, savedPromo } from "./promoLinks.js";
+import { ensureSiteLink, hasSiteLink, promoChannel, promoCommentText, savedPromo } from "./promoLinks.js";
 import { slugify } from "./catalog.js";
 import { emptyCopy } from "./copy.js";
 import { nid } from "./crypto.js";
 import {
   destinationsForNetwork,
+  getDestination,
   getSetting,
+  setSetting,
   insertItem,
   updateItem,
   type Destination,
@@ -14,6 +16,7 @@ import {
 import { downloadReelminoFinal, reelminoRunState, submitReelminoBrief, type ReelminoRunState } from "./produce.js";
 import { contentForTrend } from "./youtubeTrends.js";
 import { runPublish } from "./publish.js";
+import { YOUTUBE_PRIVATE_MS } from "./youtubeListing.js";
 import { countShortsToday, readShortsDailyCap, recentChannelPosts } from "./shortsGate.js";
 import { zonedToUtc } from "./time.js";
 
@@ -286,6 +289,11 @@ export function briefForScheduledShort(input: {
 }
 
 export async function advanceShortsSchedule(ctx: ScheduleContext, deps: ScheduleDeps = {}): Promise<void> {
+  try {
+    await advancePromoComments(ctx.db, ctx.key, { now: deps.now, log: (message) => log(deps, message) });
+  } catch (error) {
+    log(deps, `promo comments: ${error instanceof Error ? error.message : String(error)}`);
+  }
   const now = deps.now ?? new Date();
   const zone = scheduleTimezone();
   const lead = leadMinutes();
@@ -676,25 +684,137 @@ async function postPromoComment(
   const title = (item.title ?? "").toLowerCase();
   const guideLine = guide && series && title.includes(series) ? `Full guide: ${guide}` : "";
   const text = [promo, guideLine, ctaOn ? subscribeLine(kind) : "", ctaOn ? subscribeUrl(destination.externalId) : ""].filter(Boolean).join("\n");
-  if (!text) return;
+  const channel = promoChannel(destination) ?? kind;
+  const withSite = ensureSiteLink(text, channel, "comment");
   if (!videoId) {
     log(deps, "promo comment waiting for a YouTube video id. Pinning is not available in the YouTube API.");
     return;
   }
-  try {
-    if (deps.comment) {
-      await deps.comment(videoId, text);
-      return;
+  if (deps.comment) {
+    try {
+      await deps.comment(videoId, withSite);
+    } catch (error) {
+      log(deps, `product comment failed: ${error instanceof Error ? error.message : String(error)}.`);
     }
-    const { freshConnectionTokens } = await import("./publish.js");
-    const { postYoutubeComment } = await import("@studio/providers");
-    const tokens = await freshConnectionTokens(ctx.db, destination.connectionId, ctx.key, "youtube");
-    await postYoutubeComment(tokens.accessToken, videoId, text);
-    log(deps, `${videoId} comment posted. YouTube's API cannot pin it; pin that comment in Studio.`);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    log(deps, `product comment failed: ${message}. Pinning remains a Studio step.`);
+    return;
   }
+  // Uploads stay private until their publish time, and YouTube refuses comments on a private video.
+  // Queue the comment; advancePromoComments posts it once the video is public.
+  queuePromoComment(ctx.db, {
+    videoId,
+    destinationId: destination.id,
+    connectionId: destination.connectionId,
+    text: withSite,
+    notBefore: commentNotBefore(ctx, videoId),
+    attempts: 0
+  });
+  await advancePromoComments(ctx.db, ctx.key, { log: (message) => log(deps, message) });
+}
+
+function commentNotBefore(ctx: ScheduleContext, videoId: string): string {
+  const job = ctx.db.prepare("SELECT handle_json FROM jobs WHERE remote_post_id = ? AND network = 'youtube' ORDER BY created_at DESC LIMIT 1").get(videoId) as { handle_json?: string } | undefined;
+  try {
+    const handle = JSON.parse(job?.handle_json || "{}") as { status?: { publishAt?: string } };
+    if (handle.status?.publishAt) return handle.status.publishAt;
+  } catch {
+    /* fall through */
+  }
+  return new Date(Date.now() + YOUTUBE_PRIVATE_MS).toISOString();
+}
+
+export type PendingPromoComment = {
+  videoId: string;
+  destinationId: string;
+  connectionId: string;
+  text: string;
+  notBefore: string;
+  attempts: number;
+};
+
+const PENDING_COMMENTS_KEY = "promo_comment_pending";
+const MAX_COMMENT_ATTEMPTS = 6;
+
+export function readPendingPromoComments(db: GrowthDb): PendingPromoComment[] {
+  try {
+    const parsed = JSON.parse(getSetting(db, PENDING_COMMENTS_KEY) ?? "[]") as PendingPromoComment[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function queuePromoComment(db: GrowthDb, entry: PendingPromoComment): void {
+  const pending = readPendingPromoComments(db).filter((row) => row.videoId !== entry.videoId);
+  setSetting(db, PENDING_COMMENTS_KEY, JSON.stringify([...pending, entry]));
+}
+
+async function videoIsPublic(token: string, videoId: string): Promise<boolean> {
+  const response = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=status&id=${encodeURIComponent(videoId)}`, {
+    headers: { authorization: `Bearer ${token}` }
+  });
+  if (!response.ok) throw new Error(`youtube videos.list ${response.status}`);
+  const data = (await response.json()) as { items?: Array<{ status?: { privacyStatus?: string } }> };
+  return data.items?.[0]?.status?.privacyStatus === "public";
+}
+
+async function ownerCommentExists(token: string, videoId: string, channelId: string): Promise<boolean> {
+  const response = await fetch(
+    `https://www.googleapis.com/youtube/v3/commentThreads?part=snippet&videoId=${encodeURIComponent(videoId)}&maxResults=50`,
+    { headers: { authorization: `Bearer ${token}` } }
+  );
+  if (!response.ok) return false;
+  const data = (await response.json()) as {
+    items?: Array<{ snippet?: { topLevelComment?: { snippet?: { authorChannelId?: { value?: string }; textOriginal?: string } } } }>;
+  };
+  return (data.items ?? []).some((thread) => {
+    const comment = thread.snippet?.topLevelComment?.snippet;
+    return comment?.authorChannelId?.value === channelId && hasSiteLink(comment?.textOriginal ?? "");
+  });
+}
+
+/** Posts queued promo comments once their video is public. Safe to call every scheduler tick. */
+export async function advancePromoComments(
+  db: GrowthDb,
+  key: Buffer,
+  input: { now?: Date; log?: (message: string) => void } = {}
+): Promise<void> {
+  const pending = readPendingPromoComments(db);
+  if (!pending.length) return;
+  const now = input.now ?? new Date();
+  const log = input.log ?? ((message: string) => console.log(`[shorts-schedule] ${message}`));
+  const keep: PendingPromoComment[] = [];
+  const { freshConnectionTokens } = await import("./publish.js");
+  const { postYoutubeComment } = await import("@studio/providers");
+  for (const entry of pending) {
+    if (Date.parse(entry.notBefore) > now.getTime()) {
+      keep.push(entry);
+      continue;
+    }
+    try {
+      const tokens = await freshConnectionTokens(db, entry.connectionId, key, "youtube");
+      if (!(await videoIsPublic(tokens.accessToken, entry.videoId))) {
+        keep.push({ ...entry, notBefore: new Date(now.getTime() + 15 * 60_000).toISOString() });
+        continue;
+      }
+      const destination = getDestination(db, entry.destinationId);
+      if (destination && (await ownerCommentExists(tokens.accessToken, entry.videoId, destination.externalId))) {
+        log(`${entry.videoId} already has the channel's reelmino.com comment`);
+        continue;
+      }
+      await postYoutubeComment(tokens.accessToken, entry.videoId, entry.text);
+      log(`${entry.videoId} comment posted. YouTube's API cannot pin it; pin that comment in Studio.`);
+    } catch (error) {
+      const attempts = entry.attempts + 1;
+      const message = error instanceof Error ? error.message : String(error);
+      if (attempts >= MAX_COMMENT_ATTEMPTS) {
+        log(`${entry.videoId} comment gave up after ${attempts} tries: ${message}`);
+      } else {
+        keep.push({ ...entry, attempts, notBefore: new Date(now.getTime() + 30 * 60_000).toISOString() });
+        log(`${entry.videoId} comment retry ${attempts}: ${message}`);
+      }
+    }
+  }
+  setSetting(db, PENDING_COMMENTS_KEY, JSON.stringify(keep));
 }
 
 function readWeightMap(db: GrowthDb, kind: string): Record<string, number> {

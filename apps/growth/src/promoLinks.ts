@@ -7,6 +7,33 @@ export const PROMO_MARKER = "See Reelmino do this:";
 export const PROMO_MARKER_HE = "ראו איך Reelmino";
 const SITE = productLink({ source: "youtube", content: "pinned-comment" });
 const SITE_DESCRIPTION = productLink({ source: "youtube", content: "description" });
+const KITCHEN_SITE_DESCRIPTION = productLink({ source: "youtube", content: "kitchen-description" });
+const KITCHEN_SITE_COMMENT = productLink({ source: "youtube", content: "kitchen-pinned-comment" });
+
+/** Full https link, the only form YouTube turns into a clickable link in a description. */
+const SITE_HTTPS = /https:\/\/(?:www\.)?reelmino\.com/i;
+
+export function hasSiteLink(text: string): boolean {
+  return SITE_HTTPS.test(text);
+}
+
+export function siteLine(channel: PromoChannel, place: "description" | "comment" = "description"): string {
+  if (channel === "kitchen") {
+    const link = place === "comment" ? KITCHEN_SITE_COMMENT : KITCHEN_SITE_DESCRIPTION;
+    return `Made with Reelmino, create videos like these free: ${link}`;
+  }
+  const link = place === "comment" ? SITE : SITE_DESCRIPTION;
+  return `Make yours free: ${link}`;
+}
+
+/** Appends the channel's reelmino.com line unless the text already has a full https reelmino.com link. */
+export function ensureSiteLink(body: string, channel: PromoChannel, place: "description" | "comment" = "description"): string {
+  const text = (body ?? "").trim();
+  if (hasSiteLink(text)) return text;
+  const line = siteLine(channel, place);
+  const next = text ? `${text}\n\n${line}` : line;
+  return next.length > 5000 ? next.slice(0, 5000) : next;
+}
 const KITCHEN_CHANNEL_ID = "UCsKPN8oZJOPM4KJC4bN_ANw";
 const REELMINO_CHANNEL_ID = "UC3iee8PYICmnfO5s8viJgkQ";
 const CATALOG_TTL_MS = 24 * 60 * 60 * 1000;
@@ -78,7 +105,7 @@ export function withPromoDescription(body: string, promo: PromoVideo, language =
     : `${PROMO_MARKER} ${promo.title}\n${url}`;
   let next = body.trim();
   next = next ? `${next}\n\n${line}` : line;
-  if (!next.includes("reelmino.com")) next = `${next}\n${SITE_DESCRIPTION}`;
+  if (!hasSiteLink(next)) next = `${next}\n${SITE_DESCRIPTION}`;
   return next.length > 5000 ? next.slice(0, 5000) : next;
 }
 
@@ -98,7 +125,7 @@ export function promoCommentText(input: {
     if (!cta || base.includes(watchUrl(promo!.videoId))) return base.slice(0, 10000);
     return `${base}\n\n${cta}`.slice(0, 10000);
   }
-  return cta.slice(0, 10000);
+  return ensureSiteLink(cta, "kitchen", "comment").slice(0, 10000);
 }
 
 export function nextBackfillTarget(rows: PromoUpload[], now: Date, done: string[]): PromoUpload | null {
@@ -147,18 +174,19 @@ export async function applyPromoDescription<T extends { body?: string; language?
   tokenFor?: (connectionId: string) => Promise<string>,
   now = new Date()
 ): Promise<T> {
-  if (item.source !== "shorts-schedule") return copy;
   const channel = promoChannel(destination);
   if (!channel) return copy;
+  if (item.source === "longform") return { ...copy, body: ensureSiteLink(copy.body ?? "", channel) };
+  if (item.source !== "shorts-schedule") return copy;
   const catalog = await catalogFor(db, tokenFor, now);
   const script = item.copy?.article?.body || item.summary || "";
   const featureId = featureIdFromText(item.title, script);
   const recent = readIds(db, "promo_recent");
   const promo = choosePromo({ catalog, channel, featureId, title: item.title, recentIds: recent });
-  if (!promo) return copy;
+  if (!promo) return { ...copy, body: ensureSiteLink(copy.body ?? "", channel) };
   setSetting(db, `promo_pick:${item.id}`, promo.videoId);
   setSetting(db, "promo_recent", JSON.stringify([...recent, promo.videoId].slice(-24)));
-  return { ...copy, body: withPromoDescription(copy.body ?? "", promo, copy.language || item.language) };
+  return { ...copy, body: ensureSiteLink(withPromoDescription(copy.body ?? "", promo, copy.language || item.language), channel) };
 }
 
 export function savedPromo(db: GrowthDb, itemId: string): PromoVideo | null {

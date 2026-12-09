@@ -9,6 +9,7 @@ import {
   advancePromoBackfill,
   applyPromoDescription,
   choosePromo,
+  ensureSiteLink,
   nextBackfillTarget,
   promoBackfillPerDay,
   promoCommentText,
@@ -134,5 +135,19 @@ describe("promo links", () => {
     expect(updates).toHaveLength(1);
     expect(updates[0]).toContain("shorts");
     expect(updates[0]).toContain("See Reelmino do this:");
+  });
+});
+
+describe("site links", () => {
+  const kitchen = { externalId: "UCsKPN8oZJOPM4KJC4bN_ANw", handle: "@kitchentips-reelmino" };
+
+  it("adds a full https reelmino.com link to a Kitchen Tips description and comment", () => {
+    const description = ensureSiteLink("Store the stems in water.\n\nMade with Reelmino.", "kitchen");
+    expect(description).toContain("https://reelmino.com/?utm_source=youtube");
+    expect(description).toContain("utm_content=kitchen-description");
+    expect(ensureSiteLink(description, "kitchen")).toBe(description);
+    const comment = promoCommentText({ kind: "kitchen", promo: null, language: "en" });
+    expect(comment).toContain("https://reelmino.com/?utm_source=youtube");
+    expect(comment).toContain("utm_content=kitchen-pinned-comment");
   });
 });
