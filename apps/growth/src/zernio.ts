@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { getSetting, setSetting, type GrowthDb } from "./db.js";
 import { localDay, scheduleFor, scheduledChannel } from "./shortsSchedule.js";
+import { brandVideoForTikTok, brandingEnabled, businessNoun, carouselFramesFromVideo, readFileBytes, type BrandStyle } from "./tiktokBrand.js";
 
 export const DEFAULT_ZERNIO_ACCOUNTS = "tiktok:6afd5d11e23b7dac9dfd7e84,x:6afd5d2a030baa4c27c55943";
 export const ZERNIO_MAX_ATTEMPTS = 5;
@@ -159,6 +160,28 @@ export function zernioPostBody(input: { content: string; mediaUrl: string; platf
   return body;
 }
 
+/** Hashtags on the TikTok copy of a Reelmino product Short. */
+export const TIKTOK_PRODUCT_TAGS = ["smallbusiness", "marketingtips", "aivideo"];
+
+export function zernioPhotoBody(input: { title: string; description: string; photoUrls: string[]; accountId: string }): Record<string, unknown> {
+  return {
+    content: input.title.replace(/[#\n]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 90),
+    mediaItems: input.photoUrls.map((url) => ({ type: "image", url })),
+    platforms: [{ platform: "tiktok", accountId: input.accountId }],
+    publishNow: true,
+    tiktokSettings: {
+      privacy_level: "PUBLIC_TO_EVERYONE",
+      media_type: "photo",
+      photo_cover_index: 0,
+      description: input.description.slice(0, 4000),
+      auto_add_music: true,
+      allow_comment: true,
+      content_preview_confirmed: true,
+      express_consent_given: true
+    }
+  };
+}
+
 export function selectZernioShort(input: {
   now: Date;
   cap: number;
@@ -245,12 +268,14 @@ function readDetail(detail: string): Detail {
 }
 
 export type ZernioClient = {
-  upload: (file: Uint8Array, filename: string) => Promise<string>;
+  upload: (file: Uint8Array, filename: string, contentType?: string) => Promise<string>;
+  /** TikTok photo carousel (no video). Optional, so a client without it simply skips carousels. */
+  publishPhotos?: (input: { jobId: string; accountId: string; title: string; description: string; photoUrls: string[] }) => Promise<{ postId: string; platformPostId?: string; platformPostUrl?: string }>;
   publish: (input: { jobId: string; platform: string; accountId: string; content: string; mediaUrl: string }) => Promise<{ postId: string; platformPostId?: string; platformPostUrl?: string }>;
   analytics?: (fromDate: string, toDate: string) => Promise<unknown>;
 };
 
-type ReadyShort = ZernioCandidate & {
+export type ReadyShort = ZernioCandidate & {
   title: string;
   hashtags: string[];
   channelUrl: string;
@@ -259,6 +284,14 @@ type ReadyShort = ZernioCandidate & {
 };
 
 export async function advanceZernioCrossPosts(
+  db: GrowthDb,
+  input: { now: Date; mediaDir: string; log: (message: string) => void; client?: ZernioClient; timeZone?: string }
+): Promise<void> {
+  await advanceVideoCrossPosts(db, input);
+  await advanceTikTokCarousel(db, input);
+}
+
+async function advanceVideoCrossPosts(
   db: GrowthDb,
   input: { now: Date; mediaDir: string; log: (message: string) => void; client?: ZernioClient; timeZone?: string }
 ): Promise<void> {
@@ -383,15 +416,38 @@ async function sendShort(
       return;
     }
   }
+  const branded = new Map<string, string>();
+  const brandedCleanups: Array<() => Promise<void>> = [];
+  try {
   for (const account of accounts) {
     const existing = db.prepare("SELECT status FROM growth_crossposts WHERE job_id = ? AND network = ?").get(short.jobId, `zernio:${account.platform}`) as { status?: string } | undefined;
     if (existing?.status === "posted") continue;
+    let accountMedia = mediaUrl;
+    if (account.platform === "tiktok" && short.mediaPath && brandingEnabled()) {
+      // TikTok captions cannot hold links, so the site name goes on the picture: mark, hook and end card.
+      const style: BrandStyle = short.kind === "product" ? "product" : "watermark";
+      try {
+        const cached = branded.get(style);
+        if (cached) accountMedia = cached;
+        else {
+          const result = await brandVideoForTikTok({ inputPath: path.join(mediaDir, short.mediaPath), title: short.title, seed: short.jobId, style });
+          brandedCleanups.push(result.cleanup);
+          const url = await client.upload(await readFileBytes(result.file), `tiktok-${short.mediaPath}`);
+          branded.set(style, url);
+          accountMedia = url;
+          log(`zernio tiktok branded ${short.jobId} (${style}${result.hook ? `: ${result.hook}` : ""})`);
+        }
+      } catch (error) {
+        log(`zernio tiktok branding skipped for ${short.jobId}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
     const limit = account.platform === "twitter" ? 280 : undefined;
     // TikTok captions cannot hold clickable links, so name the domain (the profile bio carries the tagged link).
     const siteLine = account.platform === "tiktok" ? "Make yours free: reelmino.com" : undefined;
-    const content = zernioCaption({ title: short.title, hashtags: short.hashtags, channelUrl: short.channelUrl, maxLength: limit, siteLine });
+    const hashtags = account.platform === "tiktok" && short.kind === "product" ? TIKTOK_PRODUCT_TAGS : short.hashtags;
+    const content = zernioCaption({ title: short.title, hashtags, channelUrl: short.channelUrl, maxLength: limit, siteLine });
     try {
-      const result = await client.publish({ jobId: short.jobId, platform: account.platform, accountId: account.accountId, content, mediaUrl });
+      const result = await client.publish({ jobId: short.jobId, platform: account.platform, accountId: account.accountId, content, mediaUrl: accountMedia });
       writeRow(db, short.jobId, account.platform, "posted", crosspostDetail(result), now);
       log(`zernio ${account.platform} posted ${short.jobId} ${result.postId}`);
     } catch (error) {
@@ -399,6 +455,99 @@ async function sendShort(
       const status = rememberFailure(db, short.jobId, account.platform, message, now);
       log(`zernio ${account.platform} ${status} for ${short.jobId}: ${message}`);
     }
+  }
+  } finally {
+    for (const cleanup of brandedCleanups) await cleanup().catch(() => undefined);
+  }
+}
+
+const CAROUSEL_NETWORK = "tiktok-photo";
+const CAROUSEL_MAX_ATTEMPTS = 3;
+
+export function carouselEnabled(): boolean {
+  const raw = process.env.ZERNIO_CAROUSEL?.trim().toLowerCase();
+  return !raw || !["0", "false", "off", "no"].includes(raw);
+}
+
+export function carouselHour(): number {
+  const parsed = Number(process.env.ZERNIO_CAROUSEL_HOUR?.trim());
+  return Number.isInteger(parsed) && parsed >= 0 && parsed <= 23 ? parsed : 12;
+}
+
+function localHour(now: Date, timeZone: string): number {
+  const part = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", hourCycle: "h23" }).formatToParts(now).find((item) => item.type === "hour");
+  return Number(part?.value ?? 0);
+}
+
+export function pickCarouselShort(input: {
+  now: Date;
+  shorts: ReadyShort[];
+  done: Set<string>;
+  videoPosted: Set<string>;
+  maxAgeMs?: number;
+}): ReadyShort | null {
+  const maxAge = input.maxAgeMs ?? 72 * 60 * 60 * 1000;
+  const ready = input.shorts.filter(
+    (item) => item.kind === "product" && item.mediaPath && !input.done.has(item.jobId) && item.publishAt.getTime() <= input.now.getTime() && input.now.getTime() - item.publishAt.getTime() <= maxAge
+  );
+  // A Short that has not gone out as a TikTok video yet is better material than one that has.
+  const fresh = ready.filter((item) => !input.videoPosted.has(item.jobId));
+  const pool = fresh.length ? fresh : ready;
+  return [...pool].sort((a, b) => b.publishAt.getTime() - a.publishAt.getTime())[0] ?? null;
+}
+
+/** One TikTok photo carousel a day, built from a finished Reelmino Short. Its rows do not count toward the video cap. */
+export async function advanceTikTokCarousel(
+  db: GrowthDb,
+  input: { now: Date; mediaDir: string; log: (message: string) => void; client?: ZernioClient; timeZone?: string }
+): Promise<void> {
+  if (!carouselEnabled() || !brandingEnabled()) return;
+  const client = input.client ?? (zernioApiKey() ? liveZernioClient() : null);
+  if (!client?.publishPhotos) return;
+  const account = parseZernioAccounts().find((item) => item.platform === "tiktok");
+  if (!account) return;
+  try {
+    const zone = input.timeZone ?? scheduleZone();
+    if (localHour(input.now, zone) < carouselHour()) return;
+    const rows = (db.prepare("SELECT job_id, status, detail, created_at FROM growth_crossposts WHERE network = ?").all(CAROUSEL_NETWORK) as Array<Record<string, unknown>>).map((row) => ({
+      jobId: String(row.job_id ?? ""),
+      status: String(row.status ?? ""),
+      detail: String(row.detail ?? ""),
+      createdAt: String(row.created_at ?? "")
+    }));
+    const today = localDay(input.now, zone);
+    if (rows.some((row) => row.status === "posted" && localDay(new Date(row.createdAt), zone) === today)) return;
+    const waiting = rows.find((row) => row.status === "retry" && Date.parse(readDetail(row.detail).nextAt ?? "") > input.now.getTime());
+    if (waiting) return;
+    const done = new Set(rows.filter((row) => row.status === "posted" || row.status === "failed").map((row) => row.jobId));
+    const videoPosted = new Set(crossRows(db).filter((row) => row.network === "zernio:tiktok" && row.status === "posted").map((row) => row.jobId));
+    const short = pickCarouselShort({ now: input.now, shorts: readyShorts(db), done, videoPosted });
+    if (!short?.mediaPath) return;
+    const previous = rows.find((row) => row.jobId === short.jobId);
+    try {
+      const frames = await carouselFramesFromVideo({ inputPath: path.join(input.mediaDir, short.mediaPath), title: short.title });
+      try {
+        const urls: string[] = [];
+        for (const [index, file] of frames.files.entries()) urls.push(await client.upload(await readFileBytes(file), `carousel-${short.jobId}-${index + 1}.jpg`, "image/jpeg"));
+        const noun = businessNoun(short.title);
+        const title = `1 sentence → this ${noun} ad`;
+        const description = [title, "Make yours free: reelmino.com", TIKTOK_PRODUCT_TAGS.map((tag) => `#${tag}`).join(" ")].join("\n");
+        const result = await client.publishPhotos({ jobId: `${CAROUSEL_NETWORK}:${short.jobId}`, accountId: account.accountId, title, description, photoUrls: urls });
+        db.prepare("INSERT OR REPLACE INTO growth_crossposts (job_id, network, status, detail, created_at) VALUES (?, ?, 'posted', ?, ?)").run(short.jobId, CAROUSEL_NETWORK, crosspostDetail(result), input.now.toISOString());
+        input.log(`zernio tiktok carousel posted ${short.jobId} ${result.postId}`);
+      } finally {
+        await frames.cleanup();
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const attempts = (readDetail(previous?.detail ?? "").attempts ?? 0) + 1;
+      const status = attempts >= CAROUSEL_MAX_ATTEMPTS ? "failed" : "retry";
+      const detail = JSON.stringify({ attempts, nextAt: new Date(input.now.getTime() + retryDelayMs(attempts)).toISOString(), error: message.slice(0, 300) });
+      db.prepare("INSERT OR REPLACE INTO growth_crossposts (job_id, network, status, detail, created_at) VALUES (?, ?, ?, ?, ?)").run(short.jobId, CAROUSEL_NETWORK, status, detail, input.now.toISOString());
+      input.log(`zernio tiktok carousel ${status} for ${short.jobId}: ${message}`);
+    }
+  } catch (error) {
+    input.log(`zernio tiktok carousel failed: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 
@@ -558,15 +707,15 @@ function scheduleZone(): string {
 function liveZernioClient(): ZernioClient {
   const base = (process.env.ZERNIO_API_BASE?.trim() || "https://zernio.com/api/v1").replace(/\/$/, "");
   return {
-    async upload(file, filename) {
+    async upload(file, filename, contentType = "video/mp4") {
       const presign = await zernioJson(base, "/media/presign", {
         method: "POST",
-        body: JSON.stringify({ filename, contentType: "video/mp4", size: file.byteLength })
+        body: JSON.stringify({ filename, contentType, size: file.byteLength })
       });
       const uploadUrl = String(presign.uploadUrl ?? "");
       const publicUrl = String(presign.publicUrl ?? "");
       if (!uploadUrl || !publicUrl) throw new Error("zernio presign returned no upload URL");
-      const put = await fetch(uploadUrl, { method: "PUT", headers: { "content-type": "video/mp4" }, body: file });
+      const put = await fetch(uploadUrl, { method: "PUT", headers: { "content-type": contentType }, body: file });
       if (!put.ok) throw new Error(`zernio media upload ${put.status}`);
       return publicUrl;
     },
@@ -577,6 +726,14 @@ function liveZernioClient(): ZernioClient {
         body: JSON.stringify(zernioPostBody(input))
       });
       return zernioPublishResult(data, input.platform);
+    },
+    async publishPhotos(input) {
+      const data = await zernioJson(base, "/posts", {
+        method: "POST",
+        headers: { "Idempotency-Key": zernioIdempotencyKey(input.jobId, "tiktok") },
+        body: JSON.stringify(zernioPhotoBody(input))
+      });
+      return zernioPublishResult(data, "tiktok");
     },
     async analytics(fromDate, toDate) {
       const query = new URLSearchParams({ fromDate, toDate, source: "late", limit: "20", sortBy: "views", order: "desc" });
