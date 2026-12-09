@@ -1,7 +1,7 @@
 import { Worker, type Job, type WorkerOptions } from "bullmq";
 import { STAGE_ORDER, type StageName } from "@studio/shared";
 import { refreshPlatformSettingsCache, syncAllSubscriptionGrants } from "@studio/billing";
-import { redisConnection, registerAgent, runStage, queueName, DISTRIBUTION_QUEUE_NAME, runDistributionJob, AUTOMATION_QUEUE_NAME, runAutomationJob, ensureAutomationRepeatable, backfillMissingGeminiCosts } from "@studio/orchestrator";
+import { redisConnection, registerAgent, runStage, queueName, DISTRIBUTION_QUEUE_NAME, runDistributionJob, AUTOMATION_QUEUE_NAME, runAutomationJob, ensureAutomationRepeatable, backfillMissingGeminiCosts, classifyStageFailure, recoverStuckRuns, STAGE_TIMEOUTS_MS } from "@studio/orchestrator";
 import { briefAgent } from "@studio/agent-brief";
 import { scriptAgent } from "@studio/agent-script";
 import { audioAgent } from "@studio/agent-audio";
@@ -9,7 +9,7 @@ import { assetAgent } from "@studio/agent-asset";
 import { packageAgent } from "@studio/agent-package";
 import { renderAgent } from "@studio/agent-render";
 import { seriesAgent } from "@studio/agent-series";
-import { pollProviderMonitors, recordProviderFailure } from "@studio/providers";
+import { pollProviderMonitors, probeGeminiBillingIfBlocked, recordProviderFailure } from "@studio/providers";
 
 registerAgent(briefAgent);
 registerAgent(scriptAgent);
@@ -19,49 +19,45 @@ registerAgent(packageAgent);
 registerAgent(renderAgent);
 registerAgent(seriesAgent);
 
-const stageTimeouts: Record<StageName, number> = {
-  brief: 600_000,
-  script: 300_000,
-  audio: 600_000,
-  asset: 600_000,
-  package: 60_000,
-  render: 1_800_000,
-  series: 900_000
-};
+const stageTimeouts: Record<StageName, number> = STAGE_TIMEOUTS_MS;
 
 const workers: Worker[] = [];
 let monitorTimer: NodeJS.Timeout | undefined;
 let grantTimer: NodeJS.Timeout | undefined;
-
-function classifyProviderFailure(error: Error): { provider: string; code: string } {
-  const message = error.message.toLowerCase();
-  const provider =
-    message.includes("eleven") ? "elevenlabs" :
-    message.includes("heygen") ? "heygen" :
-    message.includes("runway") ? "runway" :
-    message.includes("fal") ? "fal" :
-    message.includes("redis") ? "redis" :
-    message.includes("gcs") || message.includes("storage") ? "gcs" :
-    "gemini";
-  const code =
-    /billing|payment|insufficient.?credit|not enough credit|402/.test(message) ? "billing_failure" :
-    /quota|limit|resource_exhausted|429/.test(message) ? "billing_quota" :
-    /unauthori|forbidden|credential|401|403/.test(message) ? "authorization_failure" :
-    "provider_failure";
-  return { provider, code };
-}
+let watchdogTimer: NodeJS.Timeout | undefined;
 
 async function main() {
   await refreshPlatformSettingsCache();
-  await pollProviderMonitors();
+  const pollMonitors = async () => {
+    await pollProviderMonitors();
+    // While Gemini is known to be out of funds, a 1-token call tells us the moment credit returns.
+    const probe = await probeGeminiBillingIfBlocked();
+    // eslint-disable-next-line no-console
+    if (probe !== "skipped") console.log(`[billing-probe] gemini ${probe}`);
+  };
+  await pollMonitors().catch((error) => console.error("Provider monitor poll failed:", error));
   const intervalMs = Math.max(60_000, Number(process.env.PROVIDER_MONITOR_INTERVAL_MS ?? 300_000));
   monitorTimer = setInterval(() => {
-    void pollProviderMonitors().catch((error) => {
+    void pollMonitors().catch((error) => {
       // eslint-disable-next-line no-console
       console.error("Provider monitor poll failed:", error);
     });
   }, intervalMs);
   monitorTimer.unref();
+  const runWatchdog = () =>
+    void recoverStuckRuns()
+      .then((r) => {
+        if (r.requeued.length || r.failed.length) {
+          // eslint-disable-next-line no-console
+          console.log(`[watchdog] requeued=${r.requeued.join(",") || "-"} failed=${r.failed.join(",") || "-"}`);
+        }
+      })
+      .catch((error) => {
+        // eslint-disable-next-line no-console
+        console.error("Stuck-run watchdog failed:", error);
+      });
+  watchdogTimer = setInterval(runWatchdog, Math.max(60_000, Number(process.env.RUN_WATCHDOG_INTERVAL_MS ?? 300_000)));
+  watchdogTimer.unref();
   const syncGrants = () =>
     void syncAllSubscriptionGrants()
       .then((granted) => {
@@ -88,7 +84,10 @@ async function main() {
       async (job: Job<{ runId: string; stage: StageName }>) => {
         const start = Date.now();
         try {
-          await runStage(job.data.runId, job.data.stage);
+          await runStage(job.data.runId, job.data.stage, {
+            attemptsMade: job.attemptsMade,
+            maxAttempts: job.opts.attempts ?? 1
+          });
         } finally {
           // eslint-disable-next-line no-console
           console.log(`[worker:${stage}] job ${job.id} finished in ${Date.now() - start}ms`);
@@ -107,9 +106,12 @@ async function main() {
     w.on("failed", (job, err) => {
       // eslint-disable-next-line no-console
       console.error(`[worker:${stage}] job ${job?.id ?? "?"} failed:`, err);
-      const classified = classifyProviderFailure(err);
+      const classified = classifyStageFailure(err);
+      // Bad model output or a blocked prompt says nothing about the provider's health.
+      if (classified.code === "validation_failure" || classified.code === "content_blocked") return;
       void recordProviderFailure({
-        ...classified,
+        provider: classified.provider,
+        code: classified.code,
         message: err.message,
         sourceEvent: `worker:${stage}`
       }).catch(() => undefined);
@@ -181,6 +183,7 @@ async function shutdown() {
   console.log("Shutting down workers...");
   if (monitorTimer) clearInterval(monitorTimer);
   if (grantTimer) clearInterval(grantTimer);
+  if (watchdogTimer) clearInterval(watchdogTimer);
   await Promise.all(workers.map((w) => w.close()));
   process.exit(0);
 }

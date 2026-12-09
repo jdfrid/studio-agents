@@ -16,7 +16,9 @@ import {
   type AgentContext,
   type StageName
 } from "@studio/shared";
+import { UnrecoverableError } from "bullmq";
 import { enqueueStage } from "./queue.js";
+import { classifyStageFailure } from "./failureClassifier.js";
 import { createCostRecorder } from "./costRecorder.js";
 import { getAgent } from "./registry.js";
 import { createArtifactsRepo, createProvidersRepo } from "./repos.js";
@@ -31,13 +33,22 @@ import {
 } from "./runService.js";
 import { fromPrismaStage, toPrismaStage } from "./stageMap.js";
 
-export async function runStage(runId: string, stage: StageName): Promise<void> {
+/** BullMQ attempt info for the job running this stage (absent for direct calls). */
+export interface StageJobAttempt {
+  /** Attempts already made before this one (BullMQ `job.attemptsMade`). */
+  attemptsMade: number;
+  /** Total attempts BullMQ allows for this job. */
+  maxAttempts: number;
+}
+
+export async function runStage(runId: string, stage: StageName, job?: StageJobAttempt): Promise<void> {
   const agent = getAgent(stage);
   if (!agent) {
     throw new Error(`No agent registered for stage ${stage}`);
   }
   const run = await prisma.projectRun.findUnique({ where: { id: runId }, include: { stages: true } });
-  if (!run || run.status === "CANCELLED") {
+  // A finished or failed run must not be resumed by a stale queue retry; manual reruns set RUNNING first.
+  if (!run || run.status === "CANCELLED" || run.status === "FAILED" || run.status === "COMPLETED") {
     return;
   }
   const stageRow = run.stages.find((s) => fromPrismaStage(s.stage) === stage);
@@ -75,9 +86,12 @@ export async function runStage(runId: string, stage: StageName): Promise<void> {
     await recordStageError(stageRow.id, `Invalid stage input: ${(error as Error).message}`);
     await setRunStatus(runId, "FAILED", stage);
     await audit(run.tenantId, "stage_input_invalid", "StageExecution", stageRow.id, { stage });
-    throw error;
+    const stop = new UnrecoverableError(`Invalid stage input: ${(error as Error).message}`);
+    (stop as Error & { cause?: unknown }).cause = error;
+    throw stop;
   }
 
+  let nextEnqueueFailed = false;
   try {
     const output = await agent.run(ctx, input);
     agent.outputSchema.parse(output);
@@ -110,13 +124,45 @@ export async function runStage(runId: string, stage: StageName): Promise<void> {
       const nextRow = run.stages.find((s) => fromPrismaStage(s.stage) === next);
       if (nextRow) await recordStageError(nextRow.id, `enqueue_failed: ${message}`);
       await setRunStatus(runId, "FAILED", next);
+      nextEnqueueFailed = true;
       throw error;
     }
   } catch (error) {
+    if (nextEnqueueFailed) throw error;
+    const message = error instanceof Error ? error.message : String(error);
+    const failure = classifyStageFailure(error);
+    const attemptsLeft = job ? job.maxAttempts - (job.attemptsMade + 1) : 0;
+    if (failure.retryable && attemptsLeft > 0) {
+      // Transient (rate limit, 5xx, timeout): keep the run alive so the customer never sees a
+      // failure, and let BullMQ retry with backoff. Credits and the free video stay reserved.
+      await prisma.stageExecution.update({
+        where: { id: stageRow.id },
+        data: { status: "QUEUED", error: buildStageErrorRecord(error) }
+      });
+      await audit(run.tenantId, "stage_retry_scheduled", "StageExecution", stageRow.id, {
+        stage,
+        error: message.slice(0, 500),
+        code: failure.code,
+        provider: failure.provider,
+        attempt: (job?.attemptsMade ?? 0) + 1,
+        attemptsLeft
+      });
+      throw error;
+    }
     await recordStageError(stageRow.id, buildStageErrorRecord(error));
     await setRunStatus(runId, "FAILED", stage);
-    const message = error instanceof Error ? error.message : String(error);
-    await audit(run.tenantId, "stage_failed", "StageExecution", stageRow.id, { stage, error: message });
+    await audit(run.tenantId, "stage_failed", "StageExecution", stageRow.id, {
+      stage,
+      error: message,
+      code: failure.code,
+      provider: failure.provider
+    });
+    if (!failure.retryable) {
+      // Billing, auth, validation or content blocks will fail the same way again — stop BullMQ now.
+      const stop = new UnrecoverableError(message);
+      (stop as Error & { cause?: unknown }).cause = error;
+      throw stop;
+    }
     throw error;
   }
 }
