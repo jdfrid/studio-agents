@@ -8,6 +8,8 @@ import { localeFor } from "./i18n/index.js";
 import type { ProjectRunView } from "./types.js";
 import { BrandTemplatePanel } from "./BrandTemplatePanel.js";
 import { storageGet, storageRemove, storageSet } from "./brand/storage.js";
+import { takePendingBrief } from "./pendingBrief.js";
+import { trackEvent } from "./analytics.js";
 import { CameraCaptureButton, useIsMobileDevice } from "./CameraCaptureButton.js";
 import { VoicePicker } from "./VoicePreview.js";
 import { LOGO_FIELD_KEYS, LogoPlacementFields } from "./LogoPlacementFields.js";
@@ -124,6 +126,7 @@ export function CreateVideoForm({
   const [goalTouched, setGoalTouched] = useState(false);
   const [adjustmentsOpen, setAdjustmentsOpen] = useState(false);
   const [lockedCreativeKeys, setLockedCreativeKeys] = useState<string[]>([]);
+  const [prefilledFromLanding, setPrefilledFromLanding] = useState(false);
   const [draftStatus, setDraftStatus] = useState<"idle" | "saving" | "saved" | "failed">("idle");
   const [draftSavedAt, setDraftSavedAt] = useState<Date | null>(null);
   const [creative, setCreative] = useState<CreativeOptions>(() => ({
@@ -241,6 +244,16 @@ export function CreateVideoForm({
     } catch {
       // Ignore an invalid local draft and start clean.
     }
+  }, [sourceRunId]);
+
+  // An idea typed on the landing page before signup wins over an older local draft.
+  useEffect(() => {
+    if (sourceRunId) return;
+    const pending = takePendingBrief();
+    if (!pending) return;
+    setPrompt(pending);
+    setPrefilledFromLanding(true);
+    trackEvent("try_box_prefill", { idea_length: pending.length });
   }, [sourceRunId]);
 
   useEffect(() => {
@@ -972,6 +985,11 @@ export function CreateVideoForm({
           </div>
         </div>
 
+        {prefilledFromLanding ? (
+          <p className="prefill-note" role="status">
+            {t("details.prefilledFromLanding")}
+          </p>
+        ) : null}
         <label className="field-block">
           {t("details.promptLabel")} <span className="required-mark">{t("common.required")}</span>
           <textarea

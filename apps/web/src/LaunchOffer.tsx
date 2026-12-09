@@ -7,6 +7,7 @@ export function LaunchOffer({ compact = false }: { compact?: boolean }) {
     <aside className={compact ? "launch-offer launch-offer-compact" : "launch-offer"}>
       <span className="launch-badge">{t("launch.badge")}</span>
       <ul>
+        <li className="launch-free">{t("launch.free")}</li>
         <li>{t("launch.single")}</li>
         <li>{t("launch.monthly")}</li>
         <li>{t("launch.yearly")}</li>

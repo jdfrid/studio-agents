@@ -38,7 +38,7 @@ export function applySeo({ title, description, path }: SeoInput): void {
 }
 
 export const defaultSeo = {
-  title: `${PRODUCT_NAME} — Your story. Now in motion.`,
+  title: `${PRODUCT_NAME} — Type one sentence, get a video ad. First video free.`,
   description:
-    "An AI video studio for your business. Describe the story, add optional materials, and get a publish-ready video."
+    "Type one sentence about your business and get a ready-to-post video ad with script, voiceover, scenes and captions. Your first video is free."
 };
