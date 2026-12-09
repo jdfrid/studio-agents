@@ -6,12 +6,18 @@ import { destinationsForNetwork, getConnection, getSetting, setSetting, type Des
 const TAG_LIMIT = 30;
 const TAG_CHARS = 500;
 
+/** First line of each channel's About text: a clear call to action with a full https link. */
+export const REELMINO_ABOUT_LEAD = `Make your first video ad free: ${productLink({ source: "youtube", campaign: "channel", content: "reelminoapp_about" })}`;
+export const KITCHEN_ABOUT_LEAD = `Made with Reelmino, create videos like these free: ${productLink({ source: "youtube", campaign: "channel", content: "kitchentips_about" })}`;
+
 const BRAND_DESCRIPTION = [
+  REELMINO_ABOUT_LEAD,
   "AI business video from one sentence. Type what the business wants to say and Reelmino makes a branded video ad you can publish.",
   productLink({ source: "youtube", content: "channel-about" })
 ].join("\n\n");
 
 const KITCHEN_DESCRIPTION = [
+  KITCHEN_ABOUT_LEAD,
   "English kitchen hacks for home cooks: keep food fresh, store it properly, and fix the layout. One practical idea in every video.",
   "Made with Reelmino.",
   productLink({ source: "youtube", content: "kitchen-channel-about" })

@@ -563,6 +563,9 @@ export async function retryPublish(input: {
       copy = { ...copy, title: verdict.title, body: verdict.description, hashtags: verdict.hashtags };
       const linked = attachLongForm(input.db, item, destination, copy);
       copy = linked.copy;
+      copy = await applyPromoDescription(input.db, item, destination, copy, async (connectionId) => {
+        return (await freshConnectionTokens(input.db, connectionId, input.key, "youtube")).accessToken;
+      });
       Object.assign(config, linked.config);
     }
     const preview = adapter.preview(
