@@ -27,6 +27,7 @@ import {
   sanitizeVeoPromptForExternalAudio,
   stripNiqqud,
   isReelminoAppShortsPrompt,
+  retainReelminoSceneDirection,
   REELMINOAPP_SHORTS_SYSTEM_NOTE,
   shortsNarrationRules,
   storySecondsForBrief,
@@ -405,24 +406,32 @@ export const scriptAgent: Agent<ScriptInput, ScriptOutput> = {
         scene.veoPrompt?.trim() ||
         scene.visualPrompt?.trim() ||
         (resolvedKind === "title_card" ? "Static full-frame title card, subtle fade-in text" : "");
-      const veoPrompt =
+      const sanitizedVeo =
         lipSyncMode || resolvedKind === "title_card"
           ? veoPromptRaw
           : sanitizeVeoPromptForExternalAudio(veoPromptRaw);
+      const visualRaw =
+        scene.visualPrompt?.trim() ||
+        (resolvedKind === "title_card"
+          ? "Full-frame kinetic text card, dark studio backdrop, bold white Hebrew headline"
+          : "");
+      const directed = reelminoAppShort
+        ? retainReelminoSceneDirection({
+            visualPrompt: visualRaw,
+            veoPrompt: sanitizedVeo,
+            action: String((scene as { action?: string }).action ?? "")
+          })
+        : { visualPrompt: visualRaw, veoPrompt: sanitizedVeo };
       return {
         id: nanoid(10),
         order: index,
         title: scene.title ?? `Scene ${index + 1}`,
         narration,
-        visualPrompt:
-          scene.visualPrompt?.trim() ||
-          (resolvedKind === "title_card"
-            ? "Full-frame kinetic text card, dark studio backdrop, bold white Hebrew headline"
-            : ""),
-        veoPrompt,
-        referenceImagePrompt: scene.referenceImagePrompt ?? scene.visualPrompt ?? undefined,
-        firstFramePrompt: includeExtraFrames ? (scene.firstFramePrompt ?? scene.visualPrompt ?? undefined) : scene.firstFramePrompt,
-        lastFramePrompt: includeExtraFrames ? (scene.lastFramePrompt ?? scene.visualPrompt ?? undefined) : scene.lastFramePrompt,
+        visualPrompt: directed.visualPrompt,
+        veoPrompt: directed.veoPrompt,
+        referenceImagePrompt: scene.referenceImagePrompt ?? directed.visualPrompt ?? undefined,
+        firstFramePrompt: includeExtraFrames ? (scene.firstFramePrompt ?? directed.visualPrompt ?? undefined) : scene.firstFramePrompt,
+        lastFramePrompt: includeExtraFrames ? (scene.lastFramePrompt ?? directed.visualPrompt ?? undefined) : scene.lastFramePrompt,
         durationBucket,
         audioPolicy:
           resolvedKind === "title_card" ? "muted" : lipSyncMode ? "gemini_tts_only" : resolveSceneAudioPolicy(scene.audioPolicy, budget),
@@ -459,6 +468,17 @@ export const scriptAgent: Agent<ScriptInput, ScriptOutput> = {
         lines: locked.length,
         sceneCount: scenes.length
       });
+    }
+
+    if (reelminoAppShort && scenes.length) {
+      const last = scenes[scenes.length - 1]!;
+      const directed = retainReelminoSceneDirection({
+        visualPrompt: last.visualPrompt,
+        veoPrompt: last.veoPrompt,
+        closingBeat: true
+      });
+      last.visualPrompt = directed.visualPrompt;
+      last.veoPrompt = directed.veoPrompt;
     }
 
     if (contentLang === "he" || contentLang === "yi") {

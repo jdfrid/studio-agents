@@ -6,6 +6,7 @@ import {
   reelminoAppShortsLength,
   reelminoAppShortsPrompt,
   reelminoBusinessFacts,
+  retainReelminoSceneDirection,
   stripReelminoAppShortsPrompt,
   veoUserRequirements
 } from "../prompts/reelminoappShortsPrompt.js";
@@ -28,6 +29,8 @@ describe("reelminoapp shorts prompt", () => {
     expect(prompt).toContain(`Reelmino feature to demo: ${feature.name}`);
     expect(prompt).toContain("Length: 20 seconds, vertical 9:16");
     expect(prompt).toContain("Try it free at reelmino.com");
+    expect(prompt).toContain("visualPrompt and veoPrompt");
+    expect(prompt).not.toContain("action is the camera move");
     expect(prompt).toContain("ScriptOutput JSON");
     expect(prompt).toContain("Avoid: fake UI text");
     expect(prompt).toContain(demo.title);
@@ -65,5 +68,29 @@ describe("reelminoapp shorts prompt", () => {
     expect(requirements).not.toContain("REELMINOAPP_SHORTS_PROMPT");
     expect(stripReelminoAppShortsPrompt("plain brief")).toBe("plain brief");
     expect(veoUserRequirements(undefined)).toBe("");
+  });
+
+  it("keeps camera moves and the closing line in the prompts the video model receives", () => {
+    const kept = retainReelminoSceneDirection({
+      visualPrompt: "The finished bakery ad fills the phone.",
+      veoPrompt: "Slow push in on the phone.",
+      action: 'Camera pushes in. On-screen text: "Try it free at reelmino.com".'
+    });
+    expect(kept.visualPrompt).toContain("Camera pushes in");
+    expect(kept.veoPrompt).toContain("Try it free at reelmino.com");
+    const closing = retainReelminoSceneDirection({
+      visualPrompt: "Finished ad on a phone.",
+      veoPrompt: "Hold on the finished ad.",
+      action: "Only the camera move lived here.",
+      closingBeat: true
+    });
+    expect(closing.visualPrompt).toContain("Only the camera move lived here.");
+    expect(closing.veoPrompt).toContain('On-screen text: "Try it free at reelmino.com".');
+    const again = retainReelminoSceneDirection({
+      visualPrompt: closing.visualPrompt,
+      veoPrompt: closing.veoPrompt,
+      closingBeat: true
+    });
+    expect(again.veoPrompt.match(/Try it free at reelmino\.com/g)).toHaveLength(1);
   });
 });

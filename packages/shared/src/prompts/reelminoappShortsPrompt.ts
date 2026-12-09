@@ -117,10 +117,41 @@ Output:
 Return only ScriptOutput JSON. Do not generate the video. Do not add a numbered list outside the JSON.
 The renderer uses beats of 4, 6, or 8 seconds, so the 0–2s hook is the opening beat and the last 3s is the closing beat.
 1. ${titleLine} ${hashtagLine}
-2. Scene-by-scene timeline: the scenes array, in order, covering about ${length} seconds. durationSeconds is the beat length, visualPrompt is the visuals, action is the camera move plus the on-screen text (hook text max 6 words; the last scene includes "Try it free at reelmino.com"), and narration is the voice-over line.
-3. One copy-ready video-generation prompt: each scene.veoPrompt is that beat's slice of the single prompt (visuals, camera move, realistic motion and lighting). Keep each veoPrompt under 700 characters. Veo stays silent: no dialogue, music, or sound-effect requests in veoPrompt. Sound effects go in musicPrompt.
+2. Scene-by-scene timeline: the scenes array, in order, covering about ${length} seconds. durationSeconds is the beat length. narration is the voice-over line. Put the visuals, the camera move, and the on-screen text in both visualPrompt and veoPrompt. Hook text is at most 6 words. The last scene's visualPrompt and veoPrompt include the on-screen text "Try it free at reelmino.com". Do not put camera moves or on-screen text only in action: that field is not sent to the video model.
+3. One copy-ready video-generation prompt: each scene.veoPrompt is that beat's slice of the single prompt (visuals, camera move, on-screen text, realistic motion and lighting). Keep each veoPrompt under 700 characters. Veo stays silent: no dialogue, music, or sound-effect requests in veoPrompt. Sound effects go in musicPrompt.
 4. Negative prompt: the video API has no separate negative field. End every veoPrompt with "Avoid: fake UI text, unreadable letters, extra logos, watermarks, distorted hands, warped faces."
 ${REELMINOAPP_SHORTS_PROMPT_END}`;
+}
+
+const ONSCREEN_CTA = "Try it free at reelmino.com";
+
+/**
+ * Camera moves and on-screen text belong in visualPrompt and veoPrompt.
+ * scene.action is not copied onto the timeline, so any text left there is folded in here.
+ * The closing beat keeps the Reelmino CTA even when it arrived only on action.
+ */
+export function retainReelminoSceneDirection(input: {
+  visualPrompt: string;
+  veoPrompt: string;
+  action?: string;
+  closingBeat?: boolean;
+}): { visualPrompt: string; veoPrompt: string } {
+  const action = (input.action ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
+  let visual = input.visualPrompt.trim();
+  let motion = input.veoPrompt.trim();
+  if (action) {
+    visual = appendOnce(visual, action);
+    motion = appendOnce(motion, action);
+  }
+  if (input.closingBeat) {
+    const line = `On-screen text: "${ONSCREEN_CTA}".`;
+    visual = appendOnce(visual, line, /try it free at reelmino\.com/i);
+    motion = appendOnce(motion, line, /try it free at reelmino\.com/i);
+  }
+  return {
+    visualPrompt: visual.slice(0, 1200),
+    veoPrompt: motion.slice(0, 1600)
+  };
 }
 
 export function isReelminoAppShortsPrompt(text: string | null | undefined): boolean {
@@ -143,4 +174,12 @@ export function veoUserRequirements(instructions: string | null | undefined): st
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function appendOnce(text: string, extra: string, already?: RegExp): string {
+  const base = text.trim();
+  const addition = extra.replace(/\s+/g, " ").trim();
+  if (!addition) return base;
+  if (already ? already.test(base) : base.toLowerCase().includes(addition.toLowerCase())) return base;
+  return `${base} ${addition}`.trim();
 }
