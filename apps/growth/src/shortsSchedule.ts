@@ -1,4 +1,4 @@
-import { estimateSpokenSeconds, evaluateShortsGate, fitShortScript, followWinner, formatNarrationLock, kitchenRelevantPhrase, KITCHEN_SERIES, KITCHEN_WINNER_SEED, matchProductDemo, nextProductDemo, nextSeriesTopic, PRODUCT_BUSINESSES, PRODUCT_FEATURES, productScriptProblems, productTitle, titleOverlap, seriesEpisode, seriesForTopic, seriesTitle, subscribeLine, subscribeUrl, titleFromScript, type ProductDemo, type TopicScore } from "@studio/shared";
+import { estimateSpokenSeconds, evaluateShortsGate, fitShortScript, followWinner, formatNarrationLock, hashtagsFromDescription, kitchenRelevantPhrase, KITCHEN_SERIES, KITCHEN_WINNER_SEED, matchProductDemo, nextProductDemo, nextSeriesTopic, PRODUCT_BUSINESSES, PRODUCT_FEATURES, productScriptProblems, productTitle, reelminoAppShortsLength, reelminoAppShortsPrompt, reelminoBusinessFacts, titleOverlap, seriesEpisode, seriesForTopic, seriesTitle, subscribeLine, subscribeUrl, titleFromScript, type ProductDemo, type TopicScore } from "@studio/shared";
 import { promoCommentText, savedPromo } from "./promoLinks.js";
 import { slugify } from "./catalog.js";
 import { emptyCopy } from "./copy.js";
@@ -166,17 +166,34 @@ export function decideSlot(input: {
   return { action: "upload", reason: "" };
 }
 
-/** Result-first brief for the Reelmino product channel. The spoken lines are locked so the gate checks what was planned. */
-export function productInstructions(demo: ProductDemo): string {
+/**
+ * Brief for one @reelminoapp Short. Rotation still picks the feature and business.
+ * The spoken lines stay locked so the quality gate checks what was planned.
+ * The producer spec in the middle is what the script agent uses to write the video prompt.
+ */
+export function productInstructions(demo: ProductDemo, lengthSeconds = 20): string {
+  const length = reelminoAppShortsLength(lengthSeconds);
+  const place = reelminoBusinessFacts({ label: demo.businessLabel, prompt: demo.prompt, result: demo.lines[0] });
+  const prompt = reelminoAppShortsPrompt({
+    businessName: place.businessName,
+    businessType: place.businessType,
+    city: place.city,
+    feature: demo.featureName,
+    lengthSeconds: length,
+    title: demo.title,
+    hashtags: hashtagsFromDescription(demo.description)
+  });
   return [
-    "Original content only. No other channel names, no third-party logos. No trailers and no third-party characters. English only. Vertical 9:16.",
-    `This is a Reelmino product Short, result first. Beat 1, from second 0: the finished ${demo.businessLabel} ad fills the frame: ${demo.visual}. No logo, no greeting, no presenter intro.`,
-    `Beat 2: a clean Reelmino app screen on a laptop or phone showing ${demo.featureName} working on that same ${demo.businessLabel} ad.`,
-    `Beat 3: the same finished ${demo.businessLabel} ad playing full screen on a phone held in hand.`,
-    "Keep the same business, look and colors in every beat. Do not make a kitchen, recipe, or food-storage tip video.",
-    "Do not add sentences, a subscribe line, or a follow line. Do not read a website address. The finished file, including the end card, must stay under 25 seconds.",
+    "Original content only. No other channel names, no third-party logos. No trailers and no third-party characters. Do not make a kitchen, recipe, or food-storage tip video. English only. Vertical 9:16.",
+    `This is a Reelmino product Short. One feature only (${demo.featureName}) on this ${demo.businessLabel}. No feature lists.`,
+    `0-2s hook: the owner's pain or this surprising result, on-screen text at most 6 words. Show: ${demo.visual}. No logo and no greeting.`,
+    `Middle: before and after of ${demo.featureName} working on that same ${demo.businessLabel}.`,
+    `Last 3s: the finished ${demo.businessLabel} video, on-screen text "Try it free at reelmino.com".`,
+    "Realistic motion and lighting. Avoid: fake UI text, unreadable letters, extra logos, watermarks, distorted hands, third-party brands. No logos except Reelmino.",
+    "Keep the same business, look and colors in every beat. Do not add sentences, a subscribe line, or a follow line. Do not read a website address. The finished file, including the end card, must stay under 25 seconds.",
+    prompt,
     formatNarrationLock(demo.lines)
-  ].join(" ");
+  ].join("\n\n");
 }
 
 /** Keep a product title that the spoken narration supports, or rebuild it from the narration. */
@@ -228,7 +245,7 @@ export function briefForScheduledShort(input: {
     content.brief.sourceText = demo.script;
     content.brief.durationSeconds = 20;
     content.brief.targetAudience = "small business owners who need video ads";
-    content.brief.instructions = productInstructions(demo);
+    content.brief.instructions = productInstructions(demo, 20);
     content.brief.branding = { businessName: "Reelmino", slogan: "Make yours free", websiteUrl: "https://reelmino.com" };
     content.brief.approvalMode = "auto";
     return { ...content, demo };

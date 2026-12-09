@@ -26,6 +26,9 @@ import {
   resolveRenderProfile,
   sanitizeVeoPromptForExternalAudio,
   stripNiqqud,
+  isReelminoAppShortsPrompt,
+  retainReelminoSceneDirection,
+  REELMINOAPP_SHORTS_SYSTEM_NOTE,
   shortsNarrationRules,
   storySecondsForBrief,
   usesBeatLayoutProvider,
@@ -74,6 +77,7 @@ export const scriptAgent: Agent<ScriptInput, ScriptOutput> = {
       ...brief,
       creative: (brief as { creative?: { filmTemplate?: string; designStyle?: string } }).creative
     });
+    const reelminoAppShort = isReelminoAppShortsPrompt(brief.instructions);
     const corporateFilm = isCorporateProductFilm({
       creative: (brief as { creative?: { filmTemplate?: string; designStyle?: string } }).creative
     });
@@ -215,7 +219,7 @@ export const scriptAgent: Agent<ScriptInput, ScriptOutput> = {
         "When product photos are provided, every product-hero beat must show that exact product (locked plate); do not invent a different device.",
         "Scene titles should be short lower-third labels (e.g. Problem, Product, Benefit, CTA)."
       );
-    } else if (productAd) {
+    } else if (productAd && !reelminoAppShort) {
       systemParts.push(
         "PRODUCT AD: use a clear arc — hook (attention) → product hero (show packaging clearly, hold up product) → kids/audience reaction and CTA.",
         "The product or brand name from the brief MUST appear in narration and veoPrompt wherever the product or packaging is visible.",
@@ -224,8 +228,11 @@ export const scriptAgent: Agent<ScriptInput, ScriptOutput> = {
           : "Narration must be ultra-short punchy lines (~12 words max for 4s clips)."
       );
     }
-    if (brief.durationSeconds <= 25) {
+    if (brief.durationSeconds <= 25 && !reelminoAppShort) {
       systemParts.push(shortsNarrationRules());
+    }
+    if (reelminoAppShort) {
+      systemParts.push(REELMINOAPP_SHORTS_SYSTEM_NOTE);
     }
     const system = systemParts.join(" ");
 
@@ -276,7 +283,7 @@ export const scriptAgent: Agent<ScriptInput, ScriptOutput> = {
 
     const adHint = corporateFilm
       ? " Corporate B2B film: Hook→Problem→Product→Benefits→CTA; product plates stay locked; professional narrator VO."
-      : productAd
+      : productAd && !reelminoAppShort
         ? " Product-ad brief: include brand/product name, packaging hero shot, and excited reaction."
         : "";
     const extendHint = extendMode
@@ -314,7 +321,10 @@ export const scriptAgent: Agent<ScriptInput, ScriptOutput> = {
     ]
       .filter(Boolean)
       .join("\n\n");
-    const userPrompt = `${mustFollow ? `${mustFollow}\n\n` : ""}Brief:\n${JSON.stringify(brief, null, 2)}${creativeBlock}${toneHint ? `\n\n${toneHint}` : ""}\n\nProduce exactly ${sceneCount} scenes of ${clipSeconds}s each (story beat length). Scenes total ~${totalVideoSeconds}s; with the automatic end card the video is ~${brief.durationSeconds}s. User-facing text (titles, narration, characterBible, backgroundVisualPrompt, musicPrompt) MUST be in ${langEn}. Narration must sound like it belongs to this specific event/style (not generic ads). For every scene, align narration wording with the motion described in veoPrompt. If the user named a phrase, object, place, or prohibition, it must appear.${budget ? " Budget mode: narration must fit short clips; no first/last frame prompts needed." : ""}${adHint}${extendHint}${plateHint}`;
+    const reelminoHint = reelminoAppShort
+      ? " Follow REELMINOAPP_SHORTS_PROMPT for the hook, the single feature before/after, and the closing on-screen CTA. Spoken words stay the LOCKED NARRATION."
+      : "";
+    const userPrompt = `${mustFollow ? `${mustFollow}\n\n` : ""}Brief:\n${JSON.stringify(brief, null, 2)}${creativeBlock}${toneHint ? `\n\n${toneHint}` : ""}\n\nProduce exactly ${sceneCount} scenes of ${clipSeconds}s each (story beat length). Scenes total ~${totalVideoSeconds}s; with the automatic end card the video is ~${brief.durationSeconds}s. User-facing text (titles, narration, characterBible, backgroundVisualPrompt, musicPrompt) MUST be in ${langEn}. Narration must sound like it belongs to this specific event/style (not generic ads). For every scene, align narration wording with the motion described in veoPrompt. If the user named a phrase, object, place, or prohibition, it must appear.${budget ? " Budget mode: narration must fit short clips; no first/last frame prompts needed." : ""}${adHint}${extendHint}${plateHint}${reelminoHint}`;
 
     const completeJson = provider.type === "GEMINI" ? geminiCompleteJson : llmCompleteJson;
     const { parsed, model } = await completeJson<{
@@ -396,24 +406,32 @@ export const scriptAgent: Agent<ScriptInput, ScriptOutput> = {
         scene.veoPrompt?.trim() ||
         scene.visualPrompt?.trim() ||
         (resolvedKind === "title_card" ? "Static full-frame title card, subtle fade-in text" : "");
-      const veoPrompt =
+      const sanitizedVeo =
         lipSyncMode || resolvedKind === "title_card"
           ? veoPromptRaw
           : sanitizeVeoPromptForExternalAudio(veoPromptRaw);
+      const visualRaw =
+        scene.visualPrompt?.trim() ||
+        (resolvedKind === "title_card"
+          ? "Full-frame kinetic text card, dark studio backdrop, bold white Hebrew headline"
+          : "");
+      const directed = reelminoAppShort
+        ? retainReelminoSceneDirection({
+            visualPrompt: visualRaw,
+            veoPrompt: sanitizedVeo,
+            action: String((scene as { action?: string }).action ?? "")
+          })
+        : { visualPrompt: visualRaw, veoPrompt: sanitizedVeo };
       return {
         id: nanoid(10),
         order: index,
         title: scene.title ?? `Scene ${index + 1}`,
         narration,
-        visualPrompt:
-          scene.visualPrompt?.trim() ||
-          (resolvedKind === "title_card"
-            ? "Full-frame kinetic text card, dark studio backdrop, bold white Hebrew headline"
-            : ""),
-        veoPrompt,
-        referenceImagePrompt: scene.referenceImagePrompt ?? scene.visualPrompt ?? undefined,
-        firstFramePrompt: includeExtraFrames ? (scene.firstFramePrompt ?? scene.visualPrompt ?? undefined) : scene.firstFramePrompt,
-        lastFramePrompt: includeExtraFrames ? (scene.lastFramePrompt ?? scene.visualPrompt ?? undefined) : scene.lastFramePrompt,
+        visualPrompt: directed.visualPrompt,
+        veoPrompt: directed.veoPrompt,
+        referenceImagePrompt: scene.referenceImagePrompt ?? directed.visualPrompt ?? undefined,
+        firstFramePrompt: includeExtraFrames ? (scene.firstFramePrompt ?? directed.visualPrompt ?? undefined) : scene.firstFramePrompt,
+        lastFramePrompt: includeExtraFrames ? (scene.lastFramePrompt ?? directed.visualPrompt ?? undefined) : scene.lastFramePrompt,
         durationBucket,
         audioPolicy:
           resolvedKind === "title_card" ? "muted" : lipSyncMode ? "gemini_tts_only" : resolveSceneAudioPolicy(scene.audioPolicy, budget),
@@ -450,6 +468,17 @@ export const scriptAgent: Agent<ScriptInput, ScriptOutput> = {
         lines: locked.length,
         sceneCount: scenes.length
       });
+    }
+
+    if (reelminoAppShort && scenes.length) {
+      const last = scenes[scenes.length - 1]!;
+      const directed = retainReelminoSceneDirection({
+        visualPrompt: last.visualPrompt,
+        veoPrompt: last.veoPrompt,
+        closingBeat: true
+      });
+      last.visualPrompt = directed.visualPrompt;
+      last.veoPrompt = directed.veoPrompt;
     }
 
     if (contentLang === "he" || contentLang === "yi") {

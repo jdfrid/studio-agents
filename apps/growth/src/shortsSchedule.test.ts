@@ -124,9 +124,14 @@ describe("shorts schedule", () => {
     expect(product?.title.toLowerCase()).not.toMatch(/herb|produce|fridge|leftover/);
     expect(String(product?.brief.sourceText)).toMatch(/make yours free at reelmino/i);
     expect(String(product?.brief.instructions)).toContain("LOCKED NARRATION");
+    expect(String(product?.brief.instructions)).toContain("REELMINOAPP_SHORTS_PROMPT");
+    expect(String(product?.brief.instructions)).toContain("Try it free at reelmino.com");
+    expect(String(product?.brief.instructions)).toMatch(/Length: 20 seconds/);
     expect(String(product?.brief.instructions)).not.toMatch(/follow for one fix/i);
+    expect(String(kitchen?.brief.instructions)).not.toContain("REELMINOAPP_SHORTS_PROMPT");
     expect(product?.brief.branding).toMatchObject({ websiteUrl: "https://reelmino.com" });
     expect(String(product?.brief.instructions)).toContain("Do not make a kitchen");
+    expect(String(product?.brief.instructions).length).toBeLessThanOrEqual(8000);
     const music = briefForScheduledShort({
       kind: "kitchen",
       recentTitles: [],
