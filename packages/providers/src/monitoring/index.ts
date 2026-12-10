@@ -20,9 +20,10 @@ import {
   fetchZernioBalance,
   heygenBalanceUrl,
   isLowBalanceVendor,
+  lowBalanceAlertAction,
   lowBalanceEmail,
-  parseZernioBalance,
-  warnedDayFromMetadata
+  warnedDayFromMetadata,
+  zernioReadingFromFetch
 } from "./lowBalance.js";
 
 export interface ProviderReading {
@@ -495,7 +496,7 @@ async function recoverAlerts(monitorId: string, provider: string) {
       monitorId,
       status: { in: ["OPEN", "ACKNOWLEDGED"] },
       severity: { in: ["WARNING", "CRITICAL"] },
-      sourceEvent: { not: "capacity" }
+      sourceEvent: { notIn: ["capacity", "low_balance"] }
     }
   });
   if (!open.length) return;
@@ -522,27 +523,32 @@ async function maybeEmailLowBalance(reading: ProviderReading, monitorId: string)
   if (!isLowBalanceVendor(reading.provider)) return;
   const decision = evaluateLowBalance(reading);
   const key = fingerprint(reading.provider.toLowerCase(), "low_balance");
-  if (!decision) {
-    await prisma.providerAlert.updateMany({
-      where: { fingerprint: key, status: { in: ["OPEN", "ACKNOWLEDGED"] } },
-      data: { status: "RESOLVED", resolvedAt: new Date(), severity: "RECOVERY" }
-    });
+  const existing = await prisma.providerAlert.findUnique({ where: { fingerprint: key } });
+  const action = lowBalanceAlertAction(decision, warnedDayFromMetadata(existing?.metadata), reading.healthy);
+  if (action === "leave") return;
+  if (action === "resolve") {
+    if (existing && (existing.status === "OPEN" || existing.status === "ACKNOWLEDGED")) {
+      await prisma.providerAlert.update({
+        where: { fingerprint: key },
+        data: { status: "RESOLVED", resolvedAt: new Date(), severity: "RECOVERY" }
+      });
+    }
     return;
   }
-  const existing = await prisma.providerAlert.findUnique({ where: { fingerprint: key } });
-  if (warnedDayFromMetadata(existing?.metadata) === decision.day) return;
-  const email = lowBalanceEmail(decision);
-  const { sendProductionFailureEmail } = await import("@studio/auth");
-  await sendProductionFailureEmail({ subject: email.subject, text: email.text });
-  console.log(`[balance] mailed ${email.subject} (${decision.remainingLabel})`);
+  const email = lowBalanceEmail(decision!);
+  if (action === "send") {
+    const { sendProductionFailureEmail } = await import("@studio/auth");
+    await sendProductionFailureEmail({ subject: email.subject, text: email.text });
+    console.log(`[balance] mailed ${email.subject} (${decision!.remainingLabel})`);
+  }
   const metadata = {
-    warnedDay: decision.day,
-    remaining: decision.remaining,
-    unit: decision.unit,
-    threshold: decision.threshold,
-    videosRemaining: decision.videosRemaining
+    warnedDay: action === "send" ? decision!.day : warnedDayFromMetadata(existing?.metadata) ?? decision!.day,
+    remaining: decision!.remaining,
+    unit: decision!.unit,
+    threshold: decision!.threshold,
+    videosRemaining: decision!.videosRemaining
   };
-  const recommendedAction = `Add funds: ${decision.billingUrl}`;
+  const recommendedAction = `Add funds: ${decision!.billingUrl}`;
   await prisma.providerAlert.upsert({
     where: { fingerprint: key },
     create: {
@@ -567,9 +573,8 @@ async function maybeEmailLowBalance(reading: ProviderReading, monitorId: string)
       sourceEvent: "low_balance",
       lastSeenAt: new Date(),
       resolvedAt: null,
-      pushSentAt: new Date(),
-      occurrenceCount: { increment: 1 },
-      metadata
+      metadata,
+      ...(action === "send" ? { pushSentAt: new Date(), occurrenceCount: { increment: 1 } } : {})
     }
   });
 }
@@ -1212,31 +1217,20 @@ export async function createDefaultMonitorAdapters(
           };
         }
         const result = await fetchZernioBalance();
-        const parsed = parseZernioBalance(result.body);
-        const ok = result.status >= 200 && result.status < 300 && parsed.applicable && parsed.value !== null;
+        const parsed = zernioReadingFromFetch(result);
         return {
           provider: "zernio",
           displayName: "Zernio",
-          metricType: ok ? parsed.metricType : ("BILLING_HEALTH" as const),
-          value: ok ? parsed.value : null,
-          unit: ok ? parsed.unit : undefined,
-          healthy: true,
+          metricType: parsed.metricType,
+          value: parsed.value,
+          unit: parsed.unit,
+          healthy: parsed.healthy,
           source: "official_api",
           sourceRealtime: true,
-          operationalStatus: "HEALTHY" as const,
-          details: {
-            ...parsed.details,
-            httpStatus: result.status,
-            url: result.url,
-            configured: true,
-            ...(ok
-              ? {}
-              : {
-                  balanceUnavailableReason:
-                    parsed.details.balanceUnavailableReason ??
-                    `Zernio did not return a prepaid balance (HTTP ${result.status}).`
-                })
-          },
+          operationalStatus: parsed.operationalStatus,
+          details: parsed.details,
+          errorCode: parsed.errorCode,
+          errorMessage: parsed.errorMessage,
           billingUrl: officialBillingUrl("zernio") ?? undefined
         };
       }

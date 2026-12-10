@@ -149,6 +149,22 @@ export function warnedDayFromMetadata(metadata: unknown): string | null {
   return typeof day === "string" && day.trim() ? day : null;
 }
 
+/**
+ * What to do with the low-balance alert after a poll.
+ * A failed read leaves the alert alone. A still-low balance stays open even when today's email was already sent.
+ */
+export type LowBalanceAlertAction = "resolve" | "send" | "keep_open" | "leave";
+
+export function lowBalanceAlertAction(
+  decision: LowBalanceDecision | null,
+  warnedDay: string | null,
+  readingHealthy: boolean
+): LowBalanceAlertAction {
+  if (!readingHealthy) return "leave";
+  if (!decision) return "resolve";
+  return warnedDay === decision.day ? "keep_open" : "send";
+}
+
 function readNumber(env: NodeJS.ProcessEnv, key: string, fallback: number): number {
   const raw = env[key]?.trim();
   if (!raw) return fallback;
@@ -392,6 +408,47 @@ export interface ZernioFetchResult {
   status: number;
   body: unknown;
   url: string;
+}
+
+export interface ZernioMonitorFields {
+  metricType: "BALANCE" | "BILLING_HEALTH";
+  value: number | null;
+  unit?: string;
+  healthy: boolean;
+  operationalStatus: "HEALTHY" | "DEGRADED";
+  details: Record<string, unknown>;
+  errorCode?: string;
+  errorMessage?: string;
+}
+
+/**
+ * A 2xx with no prepaid balance is healthy and unmetered.
+ * Any other HTTP status is a failed reading so a previous error is not cleared.
+ */
+export function zernioReadingFromFetch(result: ZernioFetchResult): ZernioMonitorFields {
+  const parsed = parseZernioBalance(result.body);
+  const httpOk = result.status >= 200 && result.status < 300;
+  const shared = { ...parsed.details, httpStatus: result.status, url: result.url, configured: true };
+  if (!httpOk) {
+    return {
+      metricType: "BILLING_HEALTH",
+      value: null,
+      healthy: false,
+      operationalStatus: "DEGRADED",
+      details: shared,
+      errorCode: `http_${result.status}`,
+      errorMessage: `Zernio balance request failed (HTTP ${result.status})`
+    };
+  }
+  const metered = parsed.applicable && parsed.value !== null;
+  return {
+    metricType: metered ? "BALANCE" : "BILLING_HEALTH",
+    value: metered ? parsed.value : null,
+    unit: metered ? parsed.unit : undefined,
+    healthy: true,
+    operationalStatus: "HEALTHY",
+    details: shared
+  };
 }
 
 /** v1 team balance, then v2 credit buckets if that path is missing. */

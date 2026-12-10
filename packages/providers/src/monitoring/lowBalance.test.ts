@@ -4,9 +4,11 @@ import { parseHeygenBilling } from "./index.js";
 import {
   balanceWarningDay,
   evaluateLowBalance,
+  lowBalanceAlertAction,
   lowBalanceEmail,
   parseZernioBalance,
-  warnedDayFromMetadata
+  warnedDayFromMetadata,
+  zernioReadingFromFetch
 } from "./lowBalance.js";
 
 const ENV_KEYS = [
@@ -194,12 +196,23 @@ describe("low balance warning", () => {
     ).toBeNull();
   });
 
-  it("sends at most one warning per vendor per Jerusalem day", () => {
+  it("sends at most one warning per vendor per Jerusalem day and keeps the alert open", () => {
     expect(balanceWarningDay(new Date("2026-12-10T21:30:00.000Z"), "Asia/Jerusalem")).toBe("2026-12-10");
     expect(balanceWarningDay(new Date("2026-12-10T22:30:00.000Z"), "Asia/Jerusalem")).toBe("2026-12-11");
     expect(warnedDayFromMetadata({ warnedDay: "2026-12-10" })).toBe("2026-12-10");
     expect(warnedDayFromMetadata({})).toBeNull();
     expect(warnedDayFromMetadata(null)).toBeNull();
+    isolateEnv();
+    process.env.RENDER_PROFILE = "heygen-video";
+    const low = evaluateLowBalance(
+      { provider: "heygen", metricType: "BALANCE", value: 0.38, unit: "USD", healthy: true },
+      process.env,
+      new Date("2026-12-10T18:00:00.000Z")
+    );
+    expect(lowBalanceAlertAction(low, "2026-12-10", true)).toBe("keep_open");
+    expect(lowBalanceAlertAction(low, "2026-12-09", true)).toBe("send");
+    expect(lowBalanceAlertAction(null, "2026-12-10", true)).toBe("resolve");
+    expect(lowBalanceAlertAction(low, "2026-12-10", false)).toBe("leave");
   });
 });
 
@@ -227,6 +240,29 @@ describe("Zernio balance", () => {
       }).applicable
     ).toBe(false);
     expect(parseZernioBalance({ balanceBilling: false, availableCents: 0 }).applicable).toBe(false);
+  });
+
+  it("treats an HTTP failure as unhealthy and a plan without a balance as healthy", () => {
+    expect(zernioReadingFromFetch({ status: 401, body: {}, url: "https://zernio.com/api/v1/balance" })).toMatchObject({
+      healthy: false,
+      operationalStatus: "DEGRADED",
+      errorCode: "http_401",
+      value: null
+    });
+    expect(
+      zernioReadingFromFetch({
+        status: 200,
+        body: { balanceBilling: false, availableCents: 0 },
+        url: "https://zernio.com/api/v1/balance"
+      })
+    ).toMatchObject({ healthy: true, operationalStatus: "HEALTHY", value: null });
+    expect(
+      zernioReadingFromFetch({
+        status: 200,
+        body: { balanceBilling: false, availableCents: 0 },
+        url: "https://zernio.com/api/v1/balance"
+      }).errorCode
+    ).toBeUndefined();
   });
 
   it("sums v2 credit buckets when they still hold money", () => {
