@@ -15,6 +15,16 @@ import {
   resolveRenderProfile,
   usdPerSecondForProvider
 } from "@studio/shared";
+import {
+  evaluateLowBalance,
+  fetchZernioBalance,
+  heygenBalanceUrl,
+  isLowBalanceVendor,
+  lowBalanceAlertAction,
+  lowBalanceEmail,
+  warnedDayFromMetadata,
+  zernioReadingFromFetch
+} from "./lowBalance.js";
 
 export interface ProviderReading {
   provider: string;
@@ -50,6 +60,7 @@ const OFFICIAL_BILLING_URLS: Record<string, string> = {
   heygen: "https://app.heygen.com/settings/billing",
   runway: "https://dev.runwayml.com/",
   elevenlabs: "https://elevenlabs.io/app/subscription",
+  zernio: "https://zernio.com/dashboard",
   creem: "https://www.creem.io/dashboard",
   openai: "https://platform.openai.com/settings/organization/billing/overview",
   anthropic: "https://console.anthropic.com/settings/billing",
@@ -104,6 +115,7 @@ const PROVIDER_NAMES_HE: Record<string, string> = {
   heygen: "HeyGen — וידאו וסנכרון שפתיים",
   runway: "Runway — Grok Imagine וידאו",
   elevenlabs: "ElevenLabs — קול וקריינות",
+  zernio: "Zernio — פרסום לרשתות",
   creem: "Creem — חיוב לקוחות ובדיקת תוכן",
   openai: "OpenAI — טקסט וקול",
   anthropic: "Anthropic Claude — טקסט",
@@ -171,6 +183,13 @@ const PAID_PROVIDER_DEFINITIONS = [
     capability: "שכפול קול וקריינות",
     envKeys: ["ELEVENLABS_API_KEY"],
     credentialPattern: /eleven/i
+  },
+  {
+    provider: "zernio",
+    company: "Zernio",
+    capability: "פרסום סרטונים קצרים לטיקטוק ול-X",
+    envKeys: ["ZERNIO_API_KEY"],
+    credentialPattern: /zernio/i
   },
   {
     provider: "creem",
@@ -477,7 +496,7 @@ async function recoverAlerts(monitorId: string, provider: string) {
       monitorId,
       status: { in: ["OPEN", "ACKNOWLEDGED"] },
       severity: { in: ["WARNING", "CRITICAL"] },
-      sourceEvent: { not: "capacity" }
+      sourceEvent: { notIn: ["capacity", "low_balance"] }
     }
   });
   if (!open.length) return;
@@ -492,6 +511,71 @@ async function recoverAlerts(monitorId: string, provider: string) {
     code: "recovery",
     message: `${provider} has recovered.`,
     sourceEvent: "poll"
+  });
+}
+
+/**
+ * Mail once per vendor per calendar day when a readable balance is under its threshold.
+ * Uses the same mail transport as a blocked-customer alert. A failed send is not recorded,
+ * so the next poll tries again.
+ */
+async function maybeEmailLowBalance(reading: ProviderReading, monitorId: string): Promise<void> {
+  if (!isLowBalanceVendor(reading.provider)) return;
+  const decision = evaluateLowBalance(reading);
+  const key = fingerprint(reading.provider.toLowerCase(), "low_balance");
+  const existing = await prisma.providerAlert.findUnique({ where: { fingerprint: key } });
+  const action = lowBalanceAlertAction(decision, warnedDayFromMetadata(existing?.metadata), reading.healthy);
+  if (action === "leave") return;
+  if (action === "resolve") {
+    if (existing && (existing.status === "OPEN" || existing.status === "ACKNOWLEDGED")) {
+      await prisma.providerAlert.update({
+        where: { fingerprint: key },
+        data: { status: "RESOLVED", resolvedAt: new Date(), severity: "RECOVERY" }
+      });
+    }
+    return;
+  }
+  const email = lowBalanceEmail(decision!);
+  if (action === "send") {
+    const { sendProductionFailureEmail } = await import("@studio/auth");
+    await sendProductionFailureEmail({ subject: email.subject, text: email.text });
+    console.log(`[balance] mailed ${email.subject} (${decision!.remainingLabel})`);
+  }
+  const metadata = {
+    warnedDay: action === "send" ? decision!.day : warnedDayFromMetadata(existing?.metadata) ?? decision!.day,
+    remaining: decision!.remaining,
+    unit: decision!.unit,
+    threshold: decision!.threshold,
+    videosRemaining: decision!.videosRemaining
+  };
+  const recommendedAction = `Add funds: ${decision!.billingUrl}`;
+  await prisma.providerAlert.upsert({
+    where: { fingerprint: key },
+    create: {
+      monitorId,
+      severity: "WARNING",
+      status: "OPEN",
+      fingerprint: key,
+      title: email.subject,
+      message: email.text,
+      recommendedAction,
+      sourceEvent: "low_balance",
+      pushSentAt: new Date(),
+      metadata
+    },
+    update: {
+      monitorId,
+      severity: "WARNING",
+      status: "OPEN",
+      title: email.subject,
+      message: email.text,
+      recommendedAction,
+      sourceEvent: "low_balance",
+      lastSeenAt: new Date(),
+      resolvedAt: null,
+      metadata,
+      ...(action === "send" ? { pushSentAt: new Date(), occurrenceCount: { increment: 1 } } : {})
+    }
   });
 }
 
@@ -606,6 +690,9 @@ export async function persistProviderReading(reading: ProviderReading) {
   } else if (reading.healthy) {
     await recoverAlerts(monitor.id, reading.provider);
   }
+  await maybeEmailLowBalance(reading, monitor.id).catch((error) => {
+    console.error("low balance warning email failed", error);
+  });
   return monitor;
 }
 
@@ -1061,7 +1148,7 @@ export async function createDefaultMonitorAdapters(
       provider: "heygen",
       displayName: "HeyGen",
       envKey: "HEYGEN_API_KEY",
-      url: process.env.HEYGEN_API_KEY ? "https://api.heygen.com/v3/users/me" : undefined,
+      url: process.env.HEYGEN_API_KEY ? heygenBalanceUrl() : undefined,
       headers: () => ({ "X-Api-Key": process.env.HEYGEN_API_KEY ?? "" }),
       parseValue: (body) => parseHeygenBilling(body).value,
       parseMetricType: (body) => parseHeygenBilling(body).metricType,
@@ -1107,6 +1194,47 @@ export async function createDefaultMonitorAdapters(
       }),
       balanceUnavailableReason: "ElevenLabs API מספק שימוש ומכסת תווים, אך לא יתרה כספית."
     }),
+    {
+      provider: "zernio",
+      async read() {
+        const key = process.env.ZERNIO_API_KEY?.trim();
+        const entry = inventoryByProvider.get("zernio");
+        if (!key) {
+          const optional = !entry?.expectedFromRecentUsage;
+          return {
+            provider: "zernio",
+            displayName: "Zernio",
+            metricType: "BILLING_HEALTH" as const,
+            value: null,
+            healthy: optional,
+            source: optional ? "optional_not_configured" : "not_configured",
+            sourceRealtime: true,
+            operationalStatus: optional ? ("DISABLED" as const) : ("NOT_CONFIGURED" as const),
+            details: { configured: false },
+            errorCode: optional ? undefined : "not_configured",
+            errorMessage: optional ? undefined : "ZERNIO_API_KEY is not configured",
+            billingUrl: officialBillingUrl("zernio") ?? undefined
+          };
+        }
+        const result = await fetchZernioBalance();
+        const parsed = zernioReadingFromFetch(result);
+        return {
+          provider: "zernio",
+          displayName: "Zernio",
+          metricType: parsed.metricType,
+          value: parsed.value,
+          unit: parsed.unit,
+          healthy: parsed.healthy,
+          source: "official_api",
+          sourceRealtime: true,
+          operationalStatus: parsed.operationalStatus,
+          details: parsed.details,
+          errorCode: parsed.errorCode,
+          errorMessage: parsed.errorMessage,
+          billingUrl: officialBillingUrl("zernio") ?? undefined
+        };
+      }
+    },
     paidAdapter({
       provider: "creem",
       displayName: "Creem",
