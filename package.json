@@ -32,7 +32,8 @@
     "hetzner:deploy": "bash infra/hetzner/deploy.sh",
     "hetzner:up": "docker compose -f infra/hetzner/docker-compose.yml --env-file infra/hetzner/.env up -d --build",
     "hetzner:down": "docker compose -f infra/hetzner/docker-compose.yml --env-file infra/hetzner/.env down",
-    "hetzner:logs": "docker compose -f infra/hetzner/docker-compose.yml --env-file infra/hetzner/.env logs -f"
+    "hetzner:logs": "docker compose -f infra/hetzner/docker-compose.yml --env-file infra/hetzner/.env logs -f",
+    "balance:check": "pnpm --filter @studio/worker balance:check"
   },
   "devDependencies": {
     "@resvg/resvg-js": "^2.6.2",
