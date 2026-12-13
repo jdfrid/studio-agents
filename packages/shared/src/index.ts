@@ -24,6 +24,7 @@ export * from "./budget.js";
 export * from "./localization.js";
 export * from "./renderProfiles.js";
 export * from "./serviceCapacity.js";
+export * from "./standardVideoQuote.js";
 export * from "./creativeOptions.js";
 export * from "./filmStyleLibrary.js";
 export * from "./voiceCatalog.js";
