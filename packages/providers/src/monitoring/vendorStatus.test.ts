@@ -61,6 +61,10 @@ describe("buildVendorStatus", () => {
 
     expect(heygen).toMatchObject({
       status: "ok",
+      alertLevel: "ok",
+      warningThreshold: 5,
+      criticalThreshold: 0,
+      thresholdUnit: "usd",
       balanceSource: "live",
       balance: 10,
       noBalanceApi: false,
@@ -70,6 +74,8 @@ describe("buildVendorStatus", () => {
     expect(heygen?.operationsLeft).toBe(500);
     expect(gemini).toMatchObject({
       status: "no_balance",
+      alertLevel: "unknown",
+      warningThreshold: null,
       balance: null,
       noBalanceApi: true,
       balanceSource: "ledger",
@@ -78,7 +84,14 @@ describe("buildVendorStatus", () => {
     });
     expect(gcs?.noBalanceApi).toBe(true);
     expect(gcs?.balance).toBeNull();
-    expect(voices).toMatchObject({ operationsLeft: 2, operationsUnit: "narrations", videosLeft: null });
+    expect(voices).toMatchObject({
+      operationsLeft: 2,
+      operationsUnit: "narrations",
+      videosLeft: null,
+      alertLevel: "low",
+      warningThreshold: 4500,
+      thresholdUnit: "characters"
+    });
     expect(hetzner).toMatchObject({
       status: "no_balance",
       balance: null,
@@ -93,6 +106,12 @@ describe("buildVendorStatus", () => {
     );
     expect(report.summary.unknownBalanceProviders).toEqual(expect.arrayContaining(["gemini", "gcs"]));
     expect(report.summary.caveat).toContain("No balance API");
+    expect(report.thresholds).toEqual(
+      expect.arrayContaining([
+        { provider: "heygen", unit: "usd", warning: 5, critical: 0 },
+        { provider: "elevenlabs", unit: "characters", warning: 4500, critical: 0 }
+      ])
+    );
   });
 
   it("warns when HeyGen is under the dollar line but can still cover a video", () => {
@@ -107,6 +126,7 @@ describe("buildVendorStatus", () => {
     });
     const heygen = report.vendors.find((vendor) => vendor.provider === "heygen");
     expect(heygen?.status).toBe("low");
+    expect(heygen?.alertLevel).toBe("low");
     expect(heygen?.videosLeft).toBe(8);
     expect(report.summary.videosRemaining).toBe(8);
     expect(report.summary.bottleneckProvider).toBe("heygen");
@@ -122,7 +142,9 @@ describe("buildVendorStatus", () => {
         reading({ provider: "gcs", metricType: "SERVICE_HEALTH", value: null })
       ]
     });
-    expect(report.vendors.find((vendor) => vendor.provider === "heygen")?.status).toBe("blocked");
+    const heygen = report.vendors.find((vendor) => vendor.provider === "heygen");
+    expect(heygen?.status).toBe("blocked");
+    expect(heygen?.alertLevel).toBe("critical");
     expect(report.summary.videosRemaining).toBe(0);
     expect(report.summary.headline).toBe(
       "Production can make about 0 more videos; the bottleneck is HeyGen."
@@ -147,7 +169,9 @@ describe("buildVendorStatus", () => {
     });
     const heygen = report.vendors.find((vendor) => vendor.provider === "heygen");
     expect(heygen?.status).toBe("check_failed");
+    expect(heygen?.alertLevel).toBe("unknown");
     expect(heygen?.balance).toBeNull();
+    expect(heygen?.warningThreshold).toBe(5);
     expect(report.summary.videosRemaining).toBe(0);
     expect(report.summary.bottleneckProvider).toBe("heygen");
   });
@@ -164,7 +188,9 @@ describe("buildVendorStatus", () => {
     });
     expect(report.vendors.find((vendor) => vendor.provider === "gemini")).toMatchObject({
       status: "blocked",
-      balance: null
+      alertLevel: "critical",
+      balance: null,
+      warningThreshold: null
     });
     expect(report.summary.videosRemaining).toBe(0);
     expect(report.summary.bottleneckProvider).toBe("gemini");
@@ -180,8 +206,46 @@ describe("buildVendorStatus", () => {
         reading({ provider: "gcs", metricType: "SERVICE_HEALTH", value: null })
       ]
     });
-    expect(report.vendors.find((vendor) => vendor.provider === "heygen")?.status).toBe("blocked");
+    const heygen = report.vendors.find((vendor) => vendor.provider === "heygen");
+    expect(heygen?.status).toBe("blocked");
+    expect(heygen?.alertLevel).toBe("unknown");
     expect(report.summary.videosRemaining).toBe(0);
+  });
+
+  it("treats an empty character balance as critical even when the vendor is optional", () => {
+    const report = buildVendorStatus({
+      quote,
+      now: NOW,
+      readings: [
+        reading({ provider: "heygen", value: 10, unit: "USD" }),
+        reading({ provider: "elevenlabs", metricType: "QUOTA", value: 0, unit: "characters" }),
+        reading({ provider: "gemini", metricType: "SERVICE_HEALTH", value: null }),
+        reading({ provider: "gcs", metricType: "SERVICE_HEALTH", value: null })
+      ]
+    });
+    expect(report.vendors.find((vendor) => vendor.provider === "elevenlabs")).toMatchObject({
+      alertLevel: "critical",
+      balance: 0,
+      warningThreshold: 4500
+    });
+  });
+
+  it("uses BALANCE_WARN_HEYGEN_USD from the environment passed in", () => {
+    const report = buildVendorStatus({
+      quote,
+      now: NOW,
+      env: { BALANCE_WARN_HEYGEN_USD: "20" },
+      readings: [
+        reading({ provider: "heygen", value: 10, unit: "USD" }),
+        reading({ provider: "gemini", metricType: "SERVICE_HEALTH", value: null }),
+        reading({ provider: "gcs", metricType: "SERVICE_HEALTH", value: null })
+      ]
+    });
+    expect(report.vendors.find((vendor) => vendor.provider === "heygen")).toMatchObject({
+      status: "low",
+      alertLevel: "low",
+      warningThreshold: 20
+    });
   });
 });
 

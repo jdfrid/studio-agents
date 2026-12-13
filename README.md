@@ -173,6 +173,8 @@ nano infra/hetzner/.env
 
 Fill in at minimum: `POSTGRES_PASSWORD`, `SECRETS_KEY_BASE64`, `GCS_BUCKET`, `GCS_CREDENTIALS_JSON`, `GEMINI_API_KEY`.
 
+The vendor-monitor phone app needs `VENDOR_MONITOR_TOKEN` in the same file (generate one with `openssl rand -base64 32`). `infra/hetzner/docker-compose.yml` passes it into the API container. Until it is set, `GET /api/vendor-monitor/status` stays closed. After changing it, run `bash infra/hetzner/deploy.sh` so the API restarts with the new value. The app's default server is `https://reelmino.com`. Install steps are in [`mobile/vendor-monitor/README.md`](./mobile/vendor-monitor/README.md).
+
 ### 4. Deploy
 
 ```bash

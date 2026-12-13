@@ -180,6 +180,68 @@ function unitKind(unit: string | null | undefined): "usd" | "credits" | "charact
   return "other";
 }
 
+export interface BalanceThresholdLine {
+  provider: LowBalanceVendor;
+  unit: "usd" | "credits" | "characters";
+  /** At or below this, the vendor is low. Same numbers as the daily warning email. */
+  warning: number;
+  /** Empty wallet. A live balance at or below this is critical. */
+  critical: number;
+}
+
+/** Every warning line the worker can email on, including both HeyGen units. */
+export function serverBalanceThresholds(env: NodeJS.ProcessEnv = process.env): BalanceThresholdLine[] {
+  return [
+    {
+      provider: "heygen",
+      unit: "usd",
+      warning: readNumber(env, "BALANCE_WARN_HEYGEN_USD", DEFAULT_USD.heygen),
+      critical: 0
+    },
+    {
+      provider: "heygen",
+      unit: "credits",
+      warning: readNumber(env, "BALANCE_WARN_HEYGEN_CREDITS", DEFAULT_HEYGEN_CREDITS),
+      critical: 0
+    },
+    { provider: "fal", unit: "usd", warning: readNumber(env, "BALANCE_WARN_FAL_USD", DEFAULT_USD.fal), critical: 0 },
+    {
+      provider: "runway",
+      unit: "usd",
+      warning: readNumber(env, "BALANCE_WARN_RUNWAY_USD", DEFAULT_USD.runway),
+      critical: 0
+    },
+    {
+      provider: "zernio",
+      unit: "usd",
+      warning: readNumber(env, "BALANCE_WARN_ZERNIO_USD", DEFAULT_USD.zernio),
+      critical: 0
+    },
+    {
+      provider: "elevenlabs",
+      unit: "characters",
+      warning: readNumber(env, "BALANCE_WARN_ELEVENLABS_CHARS", DEFAULT_ELEVENLABS_CHARS),
+      critical: 0
+    }
+  ];
+}
+
+/**
+ * The warning line that applies to this reading's unit.
+ * Null when this vendor has no balance API, or the unit is not one we warn on.
+ */
+export function balanceThresholdLine(
+  provider: string,
+  unit: string | null | undefined,
+  env: NodeJS.ProcessEnv = process.env
+): BalanceThresholdLine | null {
+  const key = provider.toLowerCase();
+  if (!isLowBalanceVendor(key)) return null;
+  const line = thresholdFor(key, unitKind(unit), env);
+  if (!line) return null;
+  return { provider: key, unit: line.kind, warning: line.threshold, critical: 0 };
+}
+
 function thresholdFor(
   provider: LowBalanceVendor,
   kind: "usd" | "credits" | "characters" | "other",

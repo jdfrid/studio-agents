@@ -9,9 +9,18 @@ import {
   type StandardVideoQuote,
   type StandardVideoQuoteInput
 } from "@studio/shared";
-import { evaluateLowBalance, type LowBalanceReading } from "./lowBalance.js";
+import {
+  balanceThresholdLine,
+  evaluateLowBalance,
+  serverBalanceThresholds,
+  type BalanceThresholdLine,
+  type LowBalanceReading
+} from "./lowBalance.js";
 
 export type VendorStatusTone = "ok" | "low" | "blocked" | "check_failed" | "no_balance" | "not_configured";
+
+/** Phone and email share this. Unknown means there is no live balance to compare. */
+export type VendorAlertLevel = "ok" | "low" | "critical" | "unknown";
 
 export type VendorBalanceSource = "live" | "ledger" | "none";
 
@@ -71,6 +80,13 @@ export interface VendorStatusRow {
   requiredForVideo: boolean;
   note: string | null;
   checkError: string | null;
+  /** ok / low / critical / unknown. Critical is an empty wallet or a billing refusal. */
+  alertLevel: VendorAlertLevel;
+  /** Server warning line for this row's unit. Null when this vendor has no balance API. */
+  warningThreshold: number | null;
+  /** Empty-wallet line. Null when warningThreshold is null. */
+  criticalThreshold: number | null;
+  thresholdUnit: "usd" | "credits" | "characters" | null;
 }
 
 export interface VendorStatusReport {
@@ -85,6 +101,8 @@ export interface VendorStatusReport {
     unknownBalanceProviders: string[];
   };
   vendors: VendorStatusRow[];
+  /** Warning lines from BALANCE_WARN_*. The phone uses these instead of its own defaults. */
+  thresholds: BalanceThresholdLine[];
 }
 
 const NAMES: Record<string, string> = {
@@ -195,7 +213,8 @@ export function buildVendorStatus(input: VendorStatusInput = {}): VendorStatusRe
     generatedAt: now.toISOString(),
     quote,
     summary: summarize(vendors),
-    vendors
+    vendors,
+    thresholds: serverBalanceThresholds(env)
   };
 }
 
@@ -266,32 +285,37 @@ function rowFor(
     billingUrl: reading?.billingUrl?.trim() || BILLING[provider] || null,
     requiredForVideo: ctx.required,
     note: NO_BALANCE_NOTE[provider] ?? null,
-    checkError: null
+    checkError: null,
+    alertLevel: "unknown",
+    warningThreshold: null,
+    criticalThreshold: null,
+    thresholdUnit: null
   };
+  const seal = (row: VendorStatusRow) => withAlert(row, reading, ctx.env);
 
   if (!reading?.configured) {
-    return {
+    return seal({
       ...base,
       status: ctx.required ? "blocked" : "not_configured",
       note: ctx.required ? "Not configured, so a new video cannot use this vendor." : "Not configured."
-    };
+    });
   }
 
   if (reading.billingFailure) {
-    return { ...base, status: "blocked", note: "A recent request was refused for lack of credit." };
+    return seal({ ...base, status: "blocked", note: "A recent request was refused for lack of credit." });
   }
 
   if (reading.healthy === null && !reading.lastCheckedAt) {
-    return { ...base, status: "check_failed", note: "No check has been stored yet." };
+    return seal({ ...base, status: "check_failed", note: "No check has been stored yet." });
   }
 
   if (reading.healthy === false) {
-    return {
+    return seal({
       ...base,
       status: "check_failed",
       checkError: cleanError(reading.errorMessage),
       note: "The last check failed, so no balance is shown."
-    };
+    });
   }
 
   const metered = reading.metricType === "BALANCE" || reading.metricType === "QUOTA";
@@ -299,7 +323,7 @@ function rowFor(
     metered && typeof reading.value === "number" && Number.isFinite(reading.value) ? reading.value : null;
   if (value === null) {
     const expectedLiveNumber = LIVE_BALANCE.has(provider) && provider !== "zernio";
-    return {
+    return seal({
       ...base,
       status: expectedLiveNumber ? "check_failed" : "no_balance",
       balanceSource: base.noBalanceApi ? "ledger" : "none",
@@ -308,7 +332,7 @@ function rowFor(
         ? "The vendor answered without a balance figure."
         : (base.note ?? "No balance API."),
       checkError: expectedLiveNumber ? cleanError(reading.errorMessage) : null
-    };
+    });
   }
 
   const unit = reading.unit?.trim() || null;
@@ -365,7 +389,7 @@ function rowFor(
     status = "low";
   }
 
-  return {
+  return seal({
     ...base,
     status,
     balanceSource: "live",
@@ -376,7 +400,36 @@ function rowFor(
     operationsUnit,
     videosLeft,
     note
+  });
+}
+
+function withAlert(
+  row: VendorStatusRow,
+  reading: VendorReading | undefined,
+  env: NodeJS.ProcessEnv
+): VendorStatusRow {
+  const line = balanceThresholdLine(row.provider, row.balanceUnit ?? reading?.unit, env);
+  return {
+    ...row,
+    alertLevel: alertLevelFor(row, reading),
+    warningThreshold: line?.warning ?? null,
+    criticalThreshold: line ? line.critical : null,
+    thresholdUnit: line?.unit ?? null
   };
+}
+
+/**
+ * Low follows the email warning line. Critical is an empty wallet or a refused charge.
+ * A missing key stays unknown: it is not a balance crossing.
+ */
+function alertLevelFor(row: VendorStatusRow, reading: VendorReading | undefined): VendorAlertLevel {
+  if (reading?.configured !== true) return "unknown";
+  if (reading.billingFailure) return "critical";
+  if (row.balance !== null && row.balance <= 0) return "critical";
+  if (row.status === "ok") return "ok";
+  if (row.status === "low") return "low";
+  if (row.status === "blocked") return row.videosLeft === 0 ? "critical" : "unknown";
+  return "unknown";
 }
 
 function isLow(
