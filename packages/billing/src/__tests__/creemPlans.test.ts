@@ -1,6 +1,14 @@
 import { createHmac } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
-import { creemApiBase, creemSubscriptionState, planForCreemProduct, verifyCreemSignature } from "../creem.js";
+import {
+  creemApiBase,
+  creemCheckoutBody,
+  creemEventGrantsInternalCredits,
+  creemSubscriptionState,
+  planForCreemProduct,
+  productGrantsAiGenerationCredits,
+  verifyCreemSignature
+} from "../creem.js";
 import { addMonths, amountNisFromMinor, grantForPlan, monthlyGrantsDue, monthsPerBillingPeriod } from "../plans.js";
 
 const ENV_KEYS = ["CREEM_WEBHOOK_SECRET", "CREEM_PRODUCT_PAYG", "CREEM_PRODUCT_MONTHLY", "CREEM_PRODUCT_YEARLY"];
@@ -84,5 +92,41 @@ describe("creem helpers", () => {
     expect(verifyCreemSignature(body, undefined)).toBe(false);
     delete process.env.CREEM_WEBHOOK_SECRET;
     expect(verifyCreemSignature(body, sig)).toBe(false);
+  });
+
+  it("sends checkout to the Creem customer that owns the generation wallet", () => {
+    expect(
+      creemCheckoutBody({
+        productId: "prod_a",
+        userId: "user_1",
+        email: "a@example.com",
+        plan: "payg",
+        customerId: "cust_123",
+        appUrl: "https://reelmino.com",
+        requestId: "user_1:payg:1"
+      })
+    ).toMatchObject({
+      product_id: "prod_a",
+      customer: { id: "cust_123" },
+      metadata: { user_id: "user_1", plan: "payg" }
+    });
+  });
+
+  it("recognizes AI generation credit products and does not treat credits.granted as an in-app grant", () => {
+    expect(
+      productGrantsAiGenerationCredits({
+        features: [{ type: "customerCredits", customer_credits: { amount: "40", requires_moderation: true } }]
+      })
+    ).toBe(true);
+    expect(
+      productGrantsAiGenerationCredits({
+        features: [{ type: "customer_credits", customer_credits: { requires_moderation: false } }]
+      })
+    ).toBe(false);
+    expect(productGrantsAiGenerationCredits({ id: "prod_a" })).toBe(false);
+    expect(creemEventGrantsInternalCredits("checkout.completed")).toBe(true);
+    expect(creemEventGrantsInternalCredits("subscription.paid")).toBe(true);
+    expect(creemEventGrantsInternalCredits("credits.granted")).toBe(false);
+    expect(creemEventGrantsInternalCredits("credits.consumed")).toBe(false);
   });
 });

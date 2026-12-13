@@ -197,8 +197,12 @@ async function finishProduce(
     return;
   }
 
+  let moderationId: string | null = null;
   try {
-    await moderateUserText(briefModerationParts(brief), `user_${campaign.userId}:automation:${jobId}`);
+    const moderation = await moderateUserText(briefModerationParts(brief), `user_${campaign.userId}:automation:${jobId}`, {
+      fallbackPrompt: "video generation"
+    });
+    moderationId = moderation.id;
   } catch (error) {
     if (!(error instanceof ContentModerationError)) throw error;
     await prisma.automationJob.update({
@@ -230,7 +234,8 @@ async function finishProduce(
       creditCost: quote.cost,
       useGoodwill: quote.useGoodwill,
       paidCost: quote.paidCost,
-      automationJobId: jobId
+      automationJobId: jobId,
+      moderationId
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

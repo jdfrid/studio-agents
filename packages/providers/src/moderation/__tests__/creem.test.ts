@@ -15,8 +15,8 @@ afterEach(() => {
   else process.env.CREEM_API_KEY = previousKey;
 });
 
-function respond(decision: string, status = 200) {
-  return vi.fn(async () => new Response(JSON.stringify({ decision, usage: { units: 1 } }), { status }));
+function respond(decision: string, status = 200, id = "mod_1") {
+  return vi.fn(async () => new Response(JSON.stringify({ id, decision, usage: { units: 1 } }), { status }));
 }
 
 describe("moderation text helpers", () => {
@@ -55,6 +55,7 @@ describe("moderateUserText", () => {
     process.env.CREEM_API_KEY = "creem_test_x";
     const fetchImpl = respond("allow");
     await expect(moderateUserText(["סרטון על קפה"], "user_1:run_create", { fetchImpl })).resolves.toMatchObject({
+      id: "mod_1",
       decision: "allow",
       units: 1
     });
@@ -84,6 +85,26 @@ describe("moderateUserText", () => {
     process.env.CREEM_API_KEY = "creem_x";
     await expect(moderateUserText(["text"], "u", { fetchImpl: respond("maybe") })).rejects.toMatchObject({
       code: "moderation_unavailable"
+    });
+  });
+
+  it("fails closed when the allow result has no id", async () => {
+    process.env.CREEM_API_KEY = "creem_x";
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ decision: "allow" }), { status: 200 }));
+    await expect(moderateUserText(["text"], "u", { fetchImpl })).rejects.toMatchObject({
+      code: "moderation_unavailable"
+    });
+  });
+
+  it("screens a fallback prompt when the user sent no text", async () => {
+    process.env.CREEM_API_KEY = "creem_test_x";
+    const fetchImpl = respond("allow", 200, "mod_fallback");
+    await expect(moderateUserText([], "user_1:rerun", { fetchImpl, fallbackPrompt: "video generation" })).resolves.toMatchObject({
+      id: "mod_fallback"
+    });
+    expect(JSON.parse(String((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].body))).toEqual({
+      prompt: "video generation",
+      external_id: "user_1:rerun"
     });
   });
 });
