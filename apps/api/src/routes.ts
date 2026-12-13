@@ -119,6 +119,7 @@ import {
 import { predictRenderProfileId } from "@studio/shared";
 import { notifyProductionBlocked } from "./productionBlockNotice.js";
 import { getAdminServicesOverview } from "./servicesOverview.js";
+import { getAdminServiceStatus } from "./serviceStatus.js";
 import { registerMediaProxy } from "./mediaProxy.js";
 import { registerDistributionRoutes } from "./distributionRoutes.js";
 import { registerAutomationRoutes } from "./automationRoutes.js";
@@ -1149,6 +1150,11 @@ export async function registerRoutes(app: FastifyInstance) {
       });
 
       adminRoutes.get("/services", async () => getAdminServicesOverview());
+
+      adminRoutes.get("/service-status", async (request) => {
+        const query = z.object({ live: z.enum(["1", "true"]).optional() }).parse(request.query ?? {});
+        return getAdminServiceStatus({ live: query.live === "1" || query.live === "true" });
+      });
 
       adminRoutes.patch("/providers/:id/thresholds", async (request, reply) => {
         const { id } = z.object({ id: z.string() }).parse(request.params);

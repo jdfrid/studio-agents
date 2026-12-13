@@ -9,6 +9,7 @@ import { CostIndicator } from "./CostIndicator.js";
 import { RunsLogMatrix } from "./RunsLogMatrix.js";
 import { CreativeCatalogPanel } from "./CreativeCatalogPanel.js";
 import { ServicesPanel } from "./ServicesPanel.js";
+import { ServiceStatusPanel } from "./ServiceStatusPanel.js";
 import { CustomersPanel } from "./CustomersPanel.js";
 import { RunPublicLink } from "./RunPublicLink.js";
 import type { ArtifactRow, ProjectRunView, RunSummary, StageName } from "./types.js";
@@ -23,7 +24,7 @@ import {
   type UserView
 } from "@studio/shared";
 
-type AppView = "runs" | "users" | "customers" | "log" | "services" | "settings" | "catalog";
+type AppView = "runs" | "users" | "customers" | "log" | "services" | "vendors" | "settings" | "catalog";
 
 const ADMIN_AUTH_ERRORS: Record<string, string> = {
   invalid_email: "כתובת המייל לא תקינה.",
@@ -233,6 +234,9 @@ export function App() {
           <button type="button" className={view === "log" ? "nav-active" : ""} onClick={() => setView("log")}>
             לוג עלויות
           </button>
+          <button type="button" className={view === "vendors" ? "nav-active" : ""} onClick={() => setView("vendors")}>
+            מצב ספקים
+          </button>
           <button type="button" className={view === "services" ? "nav-active" : ""} onClick={() => setView("services")}>
             שירותים
           </button>
@@ -245,7 +249,9 @@ export function App() {
         </nav>
       </header>
       <AdminDashboardPanel />
-      {view === "services" ? (
+      {view === "vendors" ? (
+        <ServiceStatusPanel />
+      ) : view === "services" ? (
         <ServicesPanel />
       ) : view === "catalog" ? (
         <CreativeCatalogPanel />
