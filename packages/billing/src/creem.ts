@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { prisma } from "@studio/infra-prisma";
 import type { CheckoutPlanId } from "@studio/shared";
 import { grantCredits } from "./credits.js";
+import { ensureCreemGenerationWallet } from "./creemCredits.js";
 import { amountNisFromMinor, grantForPlan, type PlanGrant } from "./plans.js";
 import {
   setSubscriptionStatus,
@@ -37,22 +38,94 @@ export function planForCreemProduct(productId: string | null | undefined): Check
   return null;
 }
 
+/**
+ * True when the Creem product delivers AI generation credits (dashboard: Delivery → New AI generation credits).
+ * Those credits are added by Creem on payment. The webhook must not grant them a second time on the Creem wallet.
+ */
+export function productGrantsAiGenerationCredits(product: unknown): boolean {
+  const features = asObj(product)?.features;
+  if (!Array.isArray(features)) return false;
+  return features.some((feature) => {
+    const row = asObj(feature);
+    if (!row) return false;
+    const type = String(row.type ?? "")
+      .toLowerCase()
+      .replace(/_/g, "");
+    if (type !== "customercredits") return false;
+    const config = asObj(row.customer_credits) ?? asObj(row.customerCredits);
+    if (config && config.requires_moderation === false) return false;
+    return true;
+  });
+}
+
+/** credits.granted is Creem's own wallet update. It must not add in-app credits on top of checkout or subscription grants. */
+export function creemEventGrantsInternalCredits(eventType: string): boolean {
+  if (
+    eventType === "credits.granted" ||
+    eventType === "credits.consumed" ||
+    eventType === "credits.auto_recharged" ||
+    eventType === "customer_credits.exhausted"
+  ) {
+    return false;
+  }
+  return eventType === "checkout.completed" || eventType.startsWith("subscription.");
+}
+
+export function creemCheckoutBody(input: {
+  productId: string;
+  userId: string;
+  email: string;
+  plan: CheckoutPlanId;
+  customerId?: string | null;
+  appUrl: string;
+  requestId: string;
+}): Record<string, unknown> {
+  return {
+    product_id: input.productId,
+    request_id: input.requestId,
+    customer: input.customerId ? { id: input.customerId } : { email: input.email },
+    success_url: `${input.appUrl}/?payment=success`,
+    metadata: { user_id: input.userId, plan: input.plan }
+  };
+}
+
 export async function createCheckout(userId: string, email: string, plan: CheckoutPlanId): Promise<string> {
   const key = creemApiKey();
   const productId = creemProductId(plan);
   if (!key) throw new Error("CREEM_API_KEY not configured");
   if (!productId) throw new Error(`Creem product not configured for ${plan}`);
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      id: true,
+      email: true,
+      name: true,
+      creemCustomerId: true,
+      creemGenerationAccountId: true
+    }
+  });
+  const wallet = await ensureCreemGenerationWallet({
+    id: userId,
+    email: user?.email ?? email,
+    name: user?.name ?? null,
+    creemCustomerId: user?.creemCustomerId ?? null,
+    creemGenerationAccountId: user?.creemGenerationAccountId ?? null
+  });
   const appUrl = (process.env.APP_URL ?? "http://localhost:5173").replace(/\/$/, "");
   const res = await fetch(`${creemApiBase(key)}/v1/checkouts`, {
     method: "POST",
     headers: { "x-api-key": key, "content-type": "application/json" },
-    body: JSON.stringify({
-      product_id: productId,
-      request_id: `${userId}:${plan}:${Date.now()}`,
-      customer: { email },
-      success_url: `${appUrl}/?payment=success`,
-      metadata: { user_id: userId, plan }
-    }),
+    body: JSON.stringify(
+      creemCheckoutBody({
+        productId,
+        userId,
+        email,
+        plan,
+        customerId: wallet.customerId,
+        appUrl,
+        requestId: `${userId}:${plan}:${Date.now()}`
+      })
+    ),
     signal: AbortSignal.timeout(15_000)
   });
   if (!res.ok) throw new Error(`Creem checkout failed: ${res.status} ${(await res.text()).slice(0, 500)}`);
@@ -169,7 +242,12 @@ async function handleCheckoutCompleted(userId: string, checkout: Obj): Promise<v
       status: "paid"
     }
   });
-  await grantCredits(userId, grant.credits, "PURCHASE", { creemOrderId: orderId, plan: grant.checkoutPlan });
+  const product = checkout.product ?? order?.product;
+  await grantCredits(userId, grant.credits, "PURCHASE", {
+    creemOrderId: orderId,
+    plan: grant.checkoutPlan,
+    aiGenerationCredits: productGrantsAiGenerationCredits(product)
+  });
 }
 
 async function handleRefund(userId: string, refund: Obj): Promise<void> {
@@ -190,12 +268,36 @@ async function handleRefund(userId: string, refund: Obj): Promise<void> {
   if (subId) await setSubscriptionStatus(subId, "EXPIRED");
 }
 
+async function rememberCreemCustomer(userId: string, object: Obj): Promise<void> {
+  const customerId = typeof object.customer_id === "string" ? object.customer_id : idOf(object.customer);
+  if (!customerId?.startsWith("cust_")) return;
+  await prisma.user.updateMany({
+    where: { id: userId, creemCustomerId: null },
+    data: { creemCustomerId: customerId }
+  });
+}
+
+/** Store the generation wallet id. Do not add in-app credits — checkout and subscription grants already did. */
+async function rememberGenerationWallet(object: Obj): Promise<void> {
+  const customerId = typeof object.customer_id === "string" ? object.customer_id : null;
+  const accountId = typeof object.account_id === "string" ? object.account_id : null;
+  const bucket = typeof object.bucket_name === "string" ? object.bucket_name.trim().toLowerCase() : "";
+  if (!customerId?.startsWith("cust_") || !accountId?.startsWith("cca_") || bucket !== "generation") return;
+  await prisma.user.updateMany({
+    where: { creemCustomerId: customerId, creemGenerationAccountId: null },
+    data: { creemGenerationAccountId: accountId }
+  });
+}
+
 export async function handleCreemWebhook(event: { eventType?: unknown; object?: unknown }): Promise<void> {
   const eventType = String(event.eventType ?? "");
   const object = asObj(event.object);
   if (!object) return;
+  if (eventType === "credits.granted") return rememberGenerationWallet(object);
+  if (!creemEventGrantsInternalCredits(eventType) && eventType !== "refund.created") return;
   const userId = await resolveUserId(object);
   if (!userId) return;
+  await rememberCreemCustomer(userId, object);
   if (eventType === "checkout.completed") return handleCheckoutCompleted(userId, object);
   if (eventType === "refund.created") return handleRefund(userId, object);
   if (eventType.startsWith("subscription.")) return handleSubscriptionEvent(eventType, userId, object);

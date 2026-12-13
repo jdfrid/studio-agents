@@ -1,5 +1,5 @@
 import { prisma } from "@studio/infra-prisma";
-import { geminiCompleteJson } from "@studio/providers";
+import { geminiCompleteJson, moderateUserText, stringLeaves } from "@studio/providers";
 import {
   ScriptOutputSchema,
   formatCreativeConstraints,
@@ -51,6 +51,12 @@ export async function alignDubbingToVisual(runId: string): Promise<ProjectRunVie
     visualPrompt: scene.visualPrompt,
     veoPrompt: scene.veoPrompt
   }));
+
+  await moderateUserText(
+    [brief.title, brief.summary, brief.toneOfVoice, brief.style, ...stringLeaves(scenesPayload)],
+    `user_${run.userId ?? "run"}:align_dubbing:${runId}`,
+    { fallbackPrompt: "video narration" }
+  );
 
   const system = [
     "You rewrite short video voiceover lines so they match the visual event and creative tone.",

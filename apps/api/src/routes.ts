@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import {
   StageNameSchema,
@@ -54,7 +54,7 @@ import {
   updateCreativeField,
   updateCreativeOption
 } from "@studio/infra-prisma";
-import { checkGeminiCapabilities, geminiModels, geminiSynthesizeSpeech, gcsClient } from "@studio/providers";
+import { checkGeminiCapabilities, ContentModerationError, geminiModels, geminiSynthesizeSpeech, gcsClient } from "@studio/providers";
 import {
   buildProductionCostConfig,
   estimateRunCost,
@@ -96,6 +96,8 @@ import {
   deleteAdminUser,
   AdminUserEmailTakenError,
   InsufficientCreditsError,
+  CreemCreditsError,
+  reverseCreemDebitForRun,
   getPlatformSettings,
   updatePlatformSettings
 } from "@studio/billing";
@@ -221,6 +223,27 @@ async function auditAdmin(
       entityId,
       metadata: { actorUserId: userId, ...metadata }
     }
+  });
+}
+
+/** Re-screen the brief that drives a gallery re-run before the worker calls a model. */
+async function screenStoredBrief(
+  reply: FastifyReply,
+  log: FastifyBaseLogger,
+  userId: string,
+  runId: string
+) {
+  const run = await prisma.projectRun.findUnique({ where: { id: runId }, select: { brief: true } });
+  if (!run) {
+    reply.code(404);
+    return { ok: false as const, error: "not_found", code: "not_found" };
+  }
+  return screenOrReject(reply, log, {
+    userId,
+    source: "rerun",
+    entityId: runId,
+    parts: briefModerationParts(run.brief as BriefInput),
+    fallbackPrompt: "video generation"
   });
 }
 
@@ -366,7 +389,7 @@ export async function registerRoutes(app: FastifyInstance) {
         source: "brand_template",
         parts: brandTemplateModerationParts(body)
       });
-      if (screened !== true) return screened;
+      if (!screened.ok) return { error: screened.error, code: screened.code };
       const created = await createBrandTemplateRow(tenantId, body);
       let logo = null;
       if (body.logoDataUrl) {
@@ -401,7 +424,7 @@ export async function registerRoutes(app: FastifyInstance) {
         entityId: id,
         parts: brandTemplateModerationParts(body)
       });
-      if (screened !== true) return screened;
+      if (!screened.ok) return { error: screened.error, code: screened.code };
       let logo: { gcsPath: string; mimeType: string; name: string } | null | "clear" = body.clearLogo
         ? "clear"
         : null;
@@ -444,6 +467,12 @@ export async function registerRoutes(app: FastifyInstance) {
         (body.language.toLowerCase().startsWith("he")
           ? "שלום, כך נשמע הקול בסרטון."
           : "Hello, this is how the voice will sound.");
+      const screened = await screenOrReject(reply, request.log, {
+        userId: request.user!.sub,
+        source: "tts_preview",
+        parts: [sample]
+      });
+      if (!screened.ok) return { error: screened.error, code: screened.code };
       try {
         const audio = await geminiSynthesizeSpeech(provider, {
           text: sample,
@@ -563,19 +592,38 @@ export async function registerRoutes(app: FastifyInstance) {
       const screened = await screenOrReject(reply, request.log, {
         userId,
         source: "run_create",
-        parts: briefModerationParts(brief)
+        parts: briefModerationParts(brief),
+        fallbackPrompt: "video generation"
       });
-      if (screened !== true) return screened;
-      const view = await createRun({
-        brief,
-        userId,
-        creditCost: quote.cost,
-        useGoodwill: quote.useGoodwill,
-        paidCost: quote.paidCost,
-        parentRunId: body.parentRunId
-      });
-      reply.code(201);
-      return view;
+      if (!screened.ok) return { error: screened.error, code: screened.code };
+      try {
+        const view = await createRun({
+          brief,
+          userId,
+          creditCost: quote.cost,
+          useGoodwill: quote.useGoodwill,
+          paidCost: quote.paidCost,
+          parentRunId: body.parentRunId,
+          moderationId: screened.moderationId
+        });
+        reply.code(201);
+        return view;
+      } catch (err) {
+        if (err instanceof InsufficientCreditsError) {
+          reply.code(402);
+          return { error: err.message, code: "insufficient_credits" };
+        }
+        if (err instanceof CreemCreditsError) {
+          request.log.error({ err }, "creem generation debit failed");
+          reply.code(503);
+          return {
+            error: "generation_credits_unavailable",
+            code: "generation_credits_unavailable",
+            message: err.message
+          };
+        }
+        throw err;
+      }
     });
 
     userRoutes.get("/runs", async (request) => {
@@ -634,6 +682,8 @@ export async function registerRoutes(app: FastifyInstance) {
         reply.code(404);
         return { error: "not_found" };
       }
+      const screened = await screenStoredBrief(reply, request.log, request.user!.sub, id);
+      if (!screened.ok) return { error: screened.error, code: screened.code };
       const view = await rerunStage(id, stage);
       if (!view) {
         reply.code(404);
@@ -655,7 +705,7 @@ export async function registerRoutes(app: FastifyInstance) {
         entityId: id,
         parts: changedStrings(current?.stages.find((s) => s.stage === stage)?.output ?? null, request.body)
       });
-      if (screened !== true) return screened;
+      if (!screened.ok) return { error: screened.error, code: screened.code };
       try {
         const view = await updateStageOutput(id, stage, request.body);
         if (!view) {
@@ -736,19 +786,32 @@ export async function registerRoutes(app: FastifyInstance) {
           ...(Array.isArray(correctionText?.sceneOverrides)
             ? correctionText.sceneOverrides.map((o) => o?.visualNotes)
             : [])
-        ].map((v) => (typeof v === "string" ? v : null))
+        ].map((v) => (typeof v === "string" ? v : null)),
+        fallbackPrompt: "video generation"
       });
-      if (screened !== true) return screened;
+      if (!screened.ok) return { error: screened.error, code: screened.code };
       const { chargeCorrectionCredits, correctionCreditCostForRun } = await import("@studio/billing");
       const cost = await correctionCreditCostForRun(id, run.status, body?.rerunFrom);
       // Pre-check balance so we don't start a rerun the user can't pay for.
       if (cost > 0) {
         try {
-          await chargeCorrectionCredits(request.user!.sub, id, body?.rerunFrom);
+          await chargeCorrectionCredits(request.user!.sub, id, body?.rerunFrom, {
+            moderationId: screened.moderationId
+          });
         } catch (err) {
           if (err instanceof InsufficientCreditsError) {
             reply.code(402);
             return { error: err.message, code: "insufficient_credits", creditCost: cost };
+          }
+          if (err instanceof CreemCreditsError) {
+            request.log.error({ err }, "creem generation debit failed");
+            reply.code(503);
+            return {
+              error: "generation_credits_unavailable",
+              code: "generation_credits_unavailable",
+              message: err.message,
+              creditCost: cost
+            };
           }
           throw err;
         }
@@ -764,6 +827,7 @@ export async function registerRoutes(app: FastifyInstance) {
         // Best-effort refund if apply failed after charge.
         if (cost > 0) {
           const { grantCredits } = await import("@studio/billing");
+          await reverseCreemDebitForRun(id, "CORRECTION").catch(() => undefined);
           await grantCredits(request.user!.sub, cost, "REFUND", {
             runId: id,
             reason: "visual_correction_failed",
@@ -789,6 +853,10 @@ export async function registerRoutes(app: FastifyInstance) {
         }
         return view;
       } catch (error) {
+        if (error instanceof ContentModerationError) {
+          reply.code(error.code === "prompt_rejected" ? 400 : 503);
+          return { error: error.code, code: error.code };
+        }
         reply.code(400);
         return { error: (error as Error).message };
       }
@@ -800,6 +868,8 @@ export async function registerRoutes(app: FastifyInstance) {
         reply.code(404);
         return { error: "not_found" };
       }
+      const screened = await screenStoredBrief(reply, request.log, request.user!.sub, id);
+      if (!screened.ok) return { error: screened.error, code: screened.code };
       const view = await rerunStage(id, "asset");
       if (!view) {
         reply.code(404);
@@ -814,6 +884,8 @@ export async function registerRoutes(app: FastifyInstance) {
         reply.code(404);
         return { error: "not_found" };
       }
+      const screened = await screenStoredBrief(reply, request.log, request.user!.sub, id);
+      if (!screened.ok) return { error: screened.error, code: screened.code };
       const view = await rerunStage(id, "render");
       if (!view) {
         reply.code(404);

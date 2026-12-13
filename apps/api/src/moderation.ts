@@ -9,7 +9,14 @@ export type ModerationSource =
   | "visual_corrections"
   | "stage_output"
   | "brand_template"
-  | "automation";
+  | "automation"
+  | "rerun"
+  | "tts_preview"
+  | "align_dubbing";
+
+export type Screened =
+  | { ok: true; moderationId: string | null }
+  | { ok: false; error: string; code: string };
 
 export function brandTemplateModerationParts(body: {
   name?: string | null;
@@ -49,22 +56,24 @@ export async function screenOrReject(
     source: ModerationSource;
     parts: Array<string | null | undefined>;
     entityId?: string;
+    /** Screened when the user sent no text, so a generation still gets a moderation id. */
+    fallbackPrompt?: string;
   }
-): Promise<true | { error: string; code: string }> {
+): Promise<Screened> {
   const externalId = `user_${input.userId}:${input.source}${input.entityId ? `:${input.entityId}` : ""}`;
   try {
-    await moderateUserText(input.parts, externalId);
-    return true;
+    const outcome = await moderateUserText(input.parts, externalId, { fallbackPrompt: input.fallbackPrompt });
+    return { ok: true, moderationId: outcome.id };
   } catch (error) {
     if (!(error instanceof ContentModerationError)) throw error;
     log.warn({ source: input.source, decision: error.decision, code: error.code, detail: error.message }, "content moderation blocked request");
     await recordBlocked(input.userId, input.source, error, input.entityId).catch(() => undefined);
     if (error.code === "prompt_rejected") {
       reply.code(400);
-      return { error: "prompt_rejected", code: "prompt_rejected" };
+      return { ok: false, error: "prompt_rejected", code: "prompt_rejected" };
     }
     reply.code(503);
-    return { error: "moderation_unavailable", code: "moderation_unavailable" };
+    return { ok: false, error: "moderation_unavailable", code: "moderation_unavailable" };
   }
 }
 

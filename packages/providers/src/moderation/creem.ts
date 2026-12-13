@@ -9,6 +9,8 @@ import type { BriefInput } from "@studio/shared";
 export type ModerationDecision = "allow" | "flag" | "deny";
 
 export type ModerationOutcome = {
+  /** Creem moderation result id. A generation-wallet debit must send this as moderation_id. */
+  id: string | null;
   decision: ModerationDecision;
   units: number;
   screenedChars: number;
@@ -77,7 +79,7 @@ async function screenChunk(
   prompt: string,
   externalId: string,
   fetchImpl: typeof fetch
-): Promise<{ decision: ModerationDecision; units: number }> {
+): Promise<{ id: string; decision: ModerationDecision; units: number }> {
   let lastError: unknown;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
@@ -91,12 +93,14 @@ async function screenChunk(
       if (!res.ok) {
         throw new ContentModerationError("moderation_unavailable", null, `moderation_http_${res.status}`);
       }
-      const json = (await res.json()) as { decision?: unknown; usage?: { units?: unknown } };
+      const json = (await res.json()) as { id?: unknown; decision?: unknown; usage?: { units?: unknown } };
       const decision = json.decision;
       if (decision !== "allow" && decision !== "flag" && decision !== "deny") {
         throw new ContentModerationError("moderation_unavailable", null, "moderation_unknown_decision");
       }
-      return { decision, units: Number(json.usage?.units ?? 0) || 0 };
+      const id = typeof json.id === "string" ? json.id.trim() : "";
+      if (!id) throw new ContentModerationError("moderation_unavailable", null, "moderation_missing_id");
+      return { id, decision, units: Number(json.usage?.units ?? 0) || 0 };
     } catch (error) {
       if (error instanceof ContentModerationError) throw error;
       lastError = error;
@@ -116,23 +120,27 @@ async function screenChunk(
 export async function moderateUserText(
   parts: Array<string | null | undefined>,
   externalId: string,
-  options: { fetchImpl?: typeof fetch } = {}
+  options: { fetchImpl?: typeof fetch; fallbackPrompt?: string } = {}
 ): Promise<ModerationOutcome> {
-  const text = moderationText(parts);
+  const text = moderationText(parts) || options.fallbackPrompt?.trim() || "";
   const key = process.env.CREEM_API_KEY?.trim();
-  if (!key || !text) return { decision: "allow", units: 0, screenedChars: 0, chunks: 0 };
+  if (!key || !text) return { id: null, decision: "allow", units: 0, screenedChars: 0, chunks: 0 };
   const chunks = moderationChunks(text);
   const results = await Promise.all(
     chunks.map((chunk) => screenChunk(key, chunk, externalId.slice(0, 200), options.fetchImpl ?? fetch))
   );
   const decision = strictestDecision(results.map((r) => r.decision));
+  // One generation debits once, and a debit accepts a single moderation id.
+  // Every chunk must be allow; the first result id is the one attached to that debit.
   const outcome: ModerationOutcome = {
+    id: results[0]?.id ?? null,
     decision,
     units: results.reduce((sum, r) => sum + r.units, 0),
     screenedChars: text.length,
     chunks: chunks.length
   };
   if (decision !== "allow") throw new ContentModerationError("prompt_rejected", decision);
+  if (!outcome.id) throw new ContentModerationError("moderation_unavailable", null, "moderation_missing_id");
   return outcome;
 }
 

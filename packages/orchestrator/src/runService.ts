@@ -31,6 +31,8 @@ export async function createRun(input: {
   paidCost?: number;
   parentRunId?: string;
   automationJobId?: string;
+  /** Creem moderation result that authorizes the generation-wallet debit. */
+  moderationId?: string | null;
 }): Promise<ProjectRunView> {
   let tenantId: string;
   if (input.userId) {
@@ -80,7 +82,12 @@ export async function createRun(input: {
       });
       if (taken.count === 0) cost = input.paidCost ?? CREDIT_NEW_VIDEO;
     }
-    await reserveCredits(input.userId, run.id, cost);
+    try {
+      await reserveCredits(input.userId, run.id, cost, { moderationId: input.moderationId });
+    } catch (error) {
+      await prisma.projectRun.delete({ where: { id: run.id } }).catch(() => undefined);
+      throw error;
+    }
   }
 
   await audit(tenantId, "run_created", "ProjectRun", run.id, { brief, userId: input.userId });

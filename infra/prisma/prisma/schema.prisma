@@ -113,6 +113,12 @@ model User {
   freeVideosLimit Int?
   /// Extra free videos granted after a production failed before a finished video.
   goodwillFreeVideos Int @default(0)
+  /// Creem customer (cust_…) whose generation wallet receives AI credit purchases.
+  creemCustomerId String? @unique
+  /// Creem credits account named "generation" (cca_…). Debits require a moderation id.
+  creemGenerationAccountId String? @unique
+  /// One-time alignment of this user's existing in-app balance onto the Creem wallet.
+  creemLegacySynced Boolean @default(false)
   lastLoginAt DateTime?
   lastLoginIp String?
   createdAt DateTime @default(now())

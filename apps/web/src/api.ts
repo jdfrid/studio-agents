@@ -31,6 +31,7 @@ async function throwApiError(res: Response): Promise<never> {
   }
   if (code === "prompt_rejected") message = i18n.t("createVideo:validation.promptRejected");
   if (code === "moderation_unavailable") message = i18n.t("createVideo:validation.moderationUnavailable");
+  if (code === "generation_credits_unavailable") message = i18n.t("createVideo:validation.generationCreditsUnavailable");
   const err = new Error(message) as Error & { code?: string; status?: number; details?: unknown };
   err.code = code;
   err.status = res.status;

@@ -545,7 +545,8 @@ export const en = {
     serviceAuth: "The connection to the video service was rejected.",
     serviceBilling: "Video creation is paused for a moment. Your free video is saved and you were not charged – please try again in an hour.",
     promptRejected: "Part of the text can't be used under our content policy. Please rephrase the description or instructions and try again. No credits were charged.",
-    moderationUnavailable: "We couldn't check the text right now. Please try again in a minute. No credits were charged."
+    moderationUnavailable: "We couldn't check the text right now. Please try again in a minute. No credits were charged.",
+    generationCreditsUnavailable: "We couldn't reserve generation credits right now. Please try again in a minute. No credits were charged."
   },
   brief: {
     goal: "Video goal: {{value}}",
@@ -790,7 +791,8 @@ export const he = {
     serviceAuth: "החיבור לשירות שמפיק את הווידאו נדחה.",
     serviceBilling: "יצירת סרטונים מושהית זמנית. הסרטון החינמי שלכם שמור ולא חויבתם – נסו שוב בעוד שעה.",
     promptRejected: "חלק מהטקסט לא עומד במדיניות התוכן שלנו. נסחו מחדש את התיאור או ההוראות ונסו שוב. לא חויבו קרדיטים.",
-    moderationUnavailable: "לא הצלחנו לבדוק את הטקסט כרגע. נסו שוב בעוד דקה. לא חויבו קרדיטים."
+    moderationUnavailable: "לא הצלחנו לבדוק את הטקסט כרגע. נסו שוב בעוד דקה. לא חויבו קרדיטים.",
+    generationCreditsUnavailable: "לא הצלחנו לשריין קרדיטי יצירה כרגע. נסו שוב בעוד דקה. לא חויבו קרדיטים."
   },
   brief: {
     goal: "מטרת הסרטון: {{value}}", action: "הפעולה הרצויה מהצופה: {{value}}", mood: "אווירה נדרשת: {{value}}",
