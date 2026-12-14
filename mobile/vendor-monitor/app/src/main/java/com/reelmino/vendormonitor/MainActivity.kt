@@ -64,7 +64,6 @@ private fun VendorApp(model: MonitorViewModel = viewModel()) {
             state = state,
             onRefresh = { model.refresh(live = true) },
             onOpenSettings = model::openSettings,
-            onLocalThreshold = model::setLocalThreshold,
             onRequestNotifications = {
                 if (Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
             }

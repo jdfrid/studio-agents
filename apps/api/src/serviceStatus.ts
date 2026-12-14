@@ -8,6 +8,7 @@ import {
   getProviderInventory,
   officialBillingUrl,
   pollProviderMonitors,
+  readGoogleUsage,
   unrecoveredBillingFailureAt,
   zonedMonthStart,
   type VendorReading,
@@ -110,11 +111,42 @@ export async function getAdminServiceStatus(options: { live?: boolean } = {}): P
     now
   });
 
+  const google = await readGoogleUsage({
+    ledgerSpendUsd: (spend.gemini ?? 0) + (spend.gcs ?? 0),
+    billingFailure: failures.get("gemini") === true || failures.get("gcs") === true,
+    quotaBlocked: await recentGoogleQuotaBlock(),
+    now,
+    fresh: options.live === true
+  }).catch(() => null);
+  if (google) {
+    report.vendors = [google, ...report.vendors.filter((vendor) => vendor.provider !== "google")];
+  }
+
   return { ...report, readFrom, rateLimited, liveError };
 }
 
 function requiredProviders(videoProvider: string): string[] {
   return [videoProvider, "gemini", "gcs"];
+}
+
+/** A Gemini or Storage 429/402 in the last hour, from the worker's own snapshots. */
+async function recentGoogleQuotaBlock(): Promise<boolean> {
+  const since = new Date(Date.now() - 60 * 60 * 1000);
+  const hit = await prisma.providerSnapshot
+    .findFirst({
+      where: {
+        checkedAt: { gte: since },
+        monitor: { provider: { in: ["gemini", "gcs"] } },
+        OR: [
+          { errorCode: { in: ["http_429", "http_402", "billing_failure"] } },
+          { errorMessage: { contains: "RESOURCE_EXHAUSTED" } },
+          { errorMessage: { contains: "Quota exceeded" } }
+        ]
+      },
+      select: { id: true }
+    })
+    .catch(() => null);
+  return hit !== null;
 }
 
 function pollFreshMs(): number {

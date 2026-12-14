@@ -87,6 +87,10 @@ export interface VendorStatusRow {
   /** Empty-wallet line. Null when warningThreshold is null. */
   criticalThreshold: number | null;
   thresholdUnit: "usd" | "credits" | "characters" | null;
+  /** Phone shows a tile only for a numeric prepaid balance, or for Google when a probe exists. */
+  monitorTile: boolean;
+  /** Full-scale value for the tile gauge. The warning line sits at warningThreshold / gaugeMax. */
+  gaugeMax: number | null;
 }
 
 export interface VendorStatusReport {
@@ -289,7 +293,9 @@ function rowFor(
     alertLevel: "unknown",
     warningThreshold: null,
     criticalThreshold: null,
-    thresholdUnit: null
+    thresholdUnit: null,
+    monitorTile: false,
+    gaugeMax: null
   };
   const seal = (row: VendorStatusRow) => withAlert(row, reading, ctx.env);
 
@@ -409,12 +415,18 @@ function withAlert(
   env: NodeJS.ProcessEnv
 ): VendorStatusRow {
   const line = balanceThresholdLine(row.provider, row.balanceUnit ?? reading?.unit, env);
+  const liveNumber =
+    LIVE_BALANCE.has(row.provider) && row.balance !== null && Number.isFinite(row.balance);
+  const scale =
+    liveNumber && line && line.warning > 0 ? Math.max(line.warning * 3, row.balance!) : row.balance;
   return {
     ...row,
     alertLevel: alertLevelFor(row, reading, line),
     warningThreshold: line?.warning ?? null,
     criticalThreshold: line ? line.critical : null,
-    thresholdUnit: line?.unit ?? null
+    thresholdUnit: line?.unit ?? null,
+    monitorTile: liveNumber,
+    gaugeMax: liveNumber && scale !== null ? scale : null
   };
 }
 
