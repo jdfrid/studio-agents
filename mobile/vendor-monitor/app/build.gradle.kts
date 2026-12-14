@@ -1,9 +1,22 @@
+import java.io.File
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
 }
+
+val stableStorePath = System.getenv("VENDOR_MONITOR_STORE_FILE")?.trim().orEmpty()
+val stableStorePassword = System.getenv("VENDOR_MONITOR_STORE_PASSWORD")?.trim().orEmpty()
+val stableKeyAlias = System.getenv("VENDOR_MONITOR_KEY_ALIAS")?.trim().orEmpty()
+val stableKeyPassword = System.getenv("VENDOR_MONITOR_KEY_PASSWORD")?.trim().orEmpty()
+val stableStoreFile = stableStorePath.takeIf { it.isNotEmpty() }?.let { File(it) }
+val useStableSigning = stableStoreFile != null &&
+    stableStoreFile.isFile &&
+    stableStorePassword.isNotEmpty() &&
+    stableKeyAlias.isNotEmpty() &&
+    stableKeyPassword.isNotEmpty()
 
 android {
     namespace = "com.reelmino.vendormonitor"
@@ -13,8 +26,19 @@ android {
         applicationId = "com.reelmino.vendormonitor"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
+    }
+
+    signingConfigs {
+        if (useStableSigning) {
+            getByName("debug") {
+                storeFile = stableStoreFile
+                storePassword = stableStorePassword
+                keyAlias = stableKeyAlias
+                keyPassword = stableKeyPassword
+            }
+        }
     }
 
     buildTypes {

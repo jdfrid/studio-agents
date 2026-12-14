@@ -411,7 +411,7 @@ function withAlert(
   const line = balanceThresholdLine(row.provider, row.balanceUnit ?? reading?.unit, env);
   return {
     ...row,
-    alertLevel: alertLevelFor(row, reading),
+    alertLevel: alertLevelFor(row, reading, line),
     warningThreshold: line?.warning ?? null,
     criticalThreshold: line ? line.critical : null,
     thresholdUnit: line?.unit ?? null
@@ -419,17 +419,21 @@ function withAlert(
 }
 
 /**
- * Low follows the email warning line. Critical is an empty wallet or a refused charge.
- * A missing key stays unknown: it is not a balance crossing.
+ * Phone alerts follow the published BALANCE_WARN line, not the production-capacity status.
+ * A few videos left can still sit above that line. Critical is an empty wallet or a refused charge.
  */
-function alertLevelFor(row: VendorStatusRow, reading: VendorReading | undefined): VendorAlertLevel {
+function alertLevelFor(
+  row: VendorStatusRow,
+  reading: VendorReading | undefined,
+  line: { warning: number; critical: number } | null
+): VendorAlertLevel {
   if (reading?.configured !== true) return "unknown";
   if (reading.billingFailure) return "critical";
-  if (row.balance !== null && row.balance <= 0) return "critical";
-  if (row.status === "ok") return "ok";
-  if (row.status === "low") return "low";
-  if (row.status === "blocked") return row.videosLeft === 0 ? "critical" : "unknown";
-  return "unknown";
+  if (row.balance === null || !Number.isFinite(row.balance)) return "unknown";
+  if (row.balance <= (line?.critical ?? 0)) return "critical";
+  if (!line) return "unknown";
+  if (row.balance <= line.warning) return "low";
+  return "ok";
 }
 
 function isLow(
