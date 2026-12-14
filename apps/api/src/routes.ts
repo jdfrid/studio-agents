@@ -120,6 +120,7 @@ import { predictRenderProfileId } from "@studio/shared";
 import { notifyProductionBlocked } from "./productionBlockNotice.js";
 import { getAdminServicesOverview } from "./servicesOverview.js";
 import { getAdminServiceStatus } from "./serviceStatus.js";
+import { registerVendorMonitorRoutes } from "./vendorMonitor.js";
 import { registerMediaProxy } from "./mediaProxy.js";
 import { registerDistributionRoutes } from "./distributionRoutes.js";
 import { registerAutomationRoutes } from "./automationRoutes.js";
@@ -256,6 +257,7 @@ export async function registerRoutes(app: FastifyInstance) {
   await registerAutomationRoutes(app);
 
   app.get("/health", async () => ({ ok: true }));
+  await registerVendorMonitorRoutes(app);
   registerMediaProxy(app);
   app.get("/config/creative-catalog", async (request) => {
     const { locale } = z.object({ locale: z.enum(["he", "en"]).default("en") }).parse(request.query);

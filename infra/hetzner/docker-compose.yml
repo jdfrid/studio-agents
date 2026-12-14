@@ -121,6 +121,17 @@ services:
       TIKTOK_CLIENT_KEY: ${TIKTOK_CLIENT_KEY:-}
       TIKTOK_CLIENT_SECRET: ${TIKTOK_CLIENT_SECRET:-}
       TIKTOK_DIRECT_POST: ${TIKTOK_DIRECT_POST:-0}
+      # Same warning lines the worker emails on, so the phone and the admin page match.
+      BALANCE_WARN: ${BALANCE_WARN:-}
+      BALANCE_WARN_TIMEZONE: ${BALANCE_WARN_TIMEZONE:-Asia/Jerusalem}
+      BALANCE_WARN_HEYGEN_USD: ${BALANCE_WARN_HEYGEN_USD:-5}
+      BALANCE_WARN_HEYGEN_CREDITS: ${BALANCE_WARN_HEYGEN_CREDITS:-300}
+      BALANCE_WARN_FAL_USD: ${BALANCE_WARN_FAL_USD:-5}
+      BALANCE_WARN_RUNWAY_USD: ${BALANCE_WARN_RUNWAY_USD:-5}
+      BALANCE_WARN_ZERNIO_USD: ${BALANCE_WARN_ZERNIO_USD:-5}
+      BALANCE_WARN_ELEVENLABS_CHARS: ${BALANCE_WARN_ELEVENLABS_CHARS:-4500}
+      # Phone app token. Empty keeps GET /vendor-monitor/status closed.
+      VENDOR_MONITOR_TOKEN: ${VENDOR_MONITOR_TOKEN:-}
     volumes:
       - ${GCS_CREDENTIALS_FILE:?Set GCS_CREDENTIALS_FILE to the service account JSON path on the host}:/run/secrets/gcs-key.json:ro
     depends_on:

@@ -25,9 +25,15 @@ import {
   warnedDayFromMetadata,
   zernioReadingFromFetch
 } from "./lowBalance.js";
-export { balanceWarningTimeZone } from "./lowBalance.js";
+export { balanceWarningTimeZone, serverBalanceThresholds } from "./lowBalance.js";
 export { buildVendorStatus, zonedMonthStart } from "./vendorStatus.js";
-export type { VendorReading, VendorStatusReport, VendorStatusRow } from "./vendorStatus.js";
+export type { BalanceThresholdLine } from "./lowBalance.js";
+export type {
+  VendorAlertLevel,
+  VendorReading,
+  VendorStatusReport,
+  VendorStatusRow
+} from "./vendorStatus.js";
 
 export interface ProviderReading {
   provider: string;
