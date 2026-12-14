@@ -27,6 +27,7 @@ import {
 } from "./lowBalance.js";
 export { balanceWarningTimeZone, serverBalanceThresholds } from "./lowBalance.js";
 export { buildVendorStatus, zonedMonthStart } from "./vendorStatus.js";
+export { readGoogleUsage } from "./googleUsage.js";
 export type { BalanceThresholdLine } from "./lowBalance.js";
 export type {
   VendorAlertLevel,

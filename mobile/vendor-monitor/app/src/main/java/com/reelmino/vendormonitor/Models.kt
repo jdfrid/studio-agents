@@ -55,7 +55,9 @@ data class VendorRow(
     val warningThreshold: Double? = null,
     val criticalThreshold: Double? = null,
     val thresholdUnit: String? = null,
-    val requiredForVideo: Boolean = false
+    val requiredForVideo: Boolean = false,
+    val monitorTile: Boolean = false,
+    val gaugeMax: Double? = null
 )
 
 fun VendorRow.displayLevel(localWarning: Double?): AlertLevel {

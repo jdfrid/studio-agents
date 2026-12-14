@@ -62,6 +62,7 @@ describe("buildVendorStatus", () => {
     expect(heygen).toMatchObject({
       status: "ok",
       alertLevel: "ok",
+      monitorTile: true,
       warningThreshold: 5,
       criticalThreshold: 0,
       thresholdUnit: "usd",
@@ -75,6 +76,7 @@ describe("buildVendorStatus", () => {
     expect(gemini).toMatchObject({
       status: "no_balance",
       alertLevel: "unknown",
+      monitorTile: false,
       warningThreshold: null,
       balance: null,
       noBalanceApi: true,
