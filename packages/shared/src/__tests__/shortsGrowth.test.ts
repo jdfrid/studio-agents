@@ -6,6 +6,7 @@ import {
   evaluateShortsGate,
   filterShortsHashtags,
   fitShortScript,
+  brokenShortTitle,
   fitTitle,
   followCta,
   followWinner,
@@ -187,14 +188,14 @@ describe("shorts quality gate", () => {
 describe("product feature demos", () => {
   it("rotates features and business types", () => {
     const first = nextProductDemo({ recent: [], salt: 0 });
-    expect(first?.featureId).toBe("branding");
-    expect(first?.businessId).toBe("bakery");
+    expect(first?.featureId).toBe("speed");
+    expect(first?.businessId).toBe("salon");
     expect(first?.title.length).toBeLessThanOrEqual(60);
-    expect(first?.script.split("\n")[0]).toMatch(/bakery/i);
-    expect(first?.script).toContain(first?.featureName);
+    expect(first?.script.split("\n")[0]).toMatch(/salon/i);
+    expect(first?.script).toMatch(/60 seconds/);
     expect(first?.script).toMatch(/make yours free at reelmino/i);
     expect(first?.comment).toContain("https://reelmino.com");
-    expect(first?.comment).toContain("Bakery in Tel Aviv");
+    expect(first?.comment).toContain("hair salon");
     const second = nextProductDemo({
       recent: [{ featureId: first?.featureId, businessId: first?.businessId, title: first?.title }],
       salt: 0
@@ -270,13 +271,34 @@ describe("product feature demos", () => {
     expect(fitted).toMatch(/make yours free at reelmino/i);
     expect(estimateSpokenSeconds(fitted)).toBeLessThanOrEqual(22);
     expect(incompleteLines(fitted)).toEqual([]);
-    const features = [0, 1, 2].map((salt) => nextProductDemo({ recent: [], salt })?.featureId);
-    expect(new Set(features).size).toBe(3);
+    const features = Array.from({ length: 24 }, (_, salt) => nextProductDemo({ recent: [], salt })?.featureId);
+    expect(features.filter((id) => id === "speed").length).toBeGreaterThan(features.filter((id) => id === "aspect" || id === "multilingual").length);
+    expect(features).toContain("aspect");
     const businesses = [0, 1, 2].map((salt) => nextProductDemo({ recent: [], salt })?.businessId);
     expect(new Set(businesses).size).toBe(3);
     const titles = PRODUCT_FEATURES.flatMap((feature) => [feature.title]);
     const again = nextSeriesTopic({ kind: "kitchen", language: "en", recentTitles: titles.concat(["How to keep fresh herbs alive for weeks", "How to keep fresh produce crisp longer", "How to store leftovers so they stay fresh", "Where food should go in the fridge", "How to set up a small kitchen that works"]), salt: 2 });
     expect(again?.title.length).toBeGreaterThan(8);
+  });
+
+  it("rejects broken Short titles and does not cut a title onto a dangling word", () => {
+    expect(fitTitle("Your lettuce dies in three days because the drawer is a swamp.")).toBe("Your lettuce dies in three days because the drawer");
+    expect(brokenShortTitle("An original short about Stop chasing onion layers across a")).toMatch(/original short/i);
+    expect(brokenShortTitle("multilingual voiceover for a online shop: Done")).toMatch(/feature slug|for a online|stray/i);
+    expect(brokenShortTitle("aspect-ratio switch for a real estate: What")).toMatch(/feature slug|stray/i);
+    expect(brokenShortTitle("Your lettuce dies in three days because the drawer is a")).toMatch(/dangling/i);
+    expect(brokenShortTitle("Salon video ad made in 60 seconds")).toBeNull();
+    const blocked = gate({
+      title: "An original short about Stop chasing onion layers across a",
+      script: "Stop chasing onion layers across a wet board.",
+      channel: "kitchen"
+    });
+    expect(blocked.decision).toBe("block");
+    const again = gate({
+      title: "How to keep fresh herbs alive for weeks",
+      publishedTitles: ["How to keep fresh herbs alive for weeks"]
+    });
+    expect(again.reasons.join(" ")).toMatch(/already published/i);
   });
 
   it("weights about half of kitchen slots toward the winning topics and keeps the subscribe line inside 25 seconds", () => {

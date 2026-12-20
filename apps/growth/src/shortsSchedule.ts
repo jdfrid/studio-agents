@@ -1,4 +1,4 @@
-import { estimateSpokenSeconds, evaluateShortsGate, fitShortScript, followWinner, formatNarrationLock, hashtagsFromDescription, kitchenRelevantPhrase, KITCHEN_SERIES, KITCHEN_WINNER_SEED, matchProductDemo, nextProductDemo, nextSeriesTopic, PRODUCT_BUSINESSES, PRODUCT_FEATURES, productScriptProblems, productTitle, reelminoAppShortsLength, reelminoAppShortsPrompt, reelminoBusinessFacts, titleOverlap, seriesEpisode, seriesForTopic, seriesTitle, subscribeLine, subscribeUrl, titleFromScript, type ProductDemo, type TopicScore } from "@studio/shared";
+import { estimateSpokenSeconds, evaluateShortsGate, fitShortScript, fitTitle, followWinner, formatNarrationLock, hashtagsFromDescription, kitchenRelevantPhrase, KITCHEN_SERIES, KITCHEN_WINNER_SEED, matchProductDemo, nextProductDemo, nextSeriesTopic, PRODUCT_BUSINESSES, PRODUCT_FEATURES, productScriptProblems, productTitle, reelminoAppShortsLength, reelminoAppShortsPrompt, reelminoBusinessFacts, titleOverlap, seriesEpisode, seriesForTopic, seriesTitle, subscribeLine, subscribeUrl, titleFromScript, type ProductDemo, type TopicScore } from "@studio/shared";
 import { ensureSiteLink, hasSiteLink, promoChannel, promoCommentText, savedPromo } from "./promoLinks.js";
 import { slugify } from "./catalog.js";
 import { emptyCopy } from "./copy.js";
@@ -17,7 +17,7 @@ import { downloadReelminoFinal, reelminoRunState, submitReelminoBrief, type Reel
 import { contentForTrend } from "./youtubeTrends.js";
 import { runPublish } from "./publish.js";
 import { YOUTUBE_PRIVATE_MS } from "./youtubeListing.js";
-import { countShortsToday, readShortsDailyCap, recentChannelPosts } from "./shortsGate.js";
+import { countShortsToday, publishedChannelTitles, readShortsDailyCap, recentChannelPosts } from "./shortsGate.js";
 import { zonedToUtc } from "./time.js";
 
 export const SHORTS_TIMEZONE = "Asia/Jerusalem";
@@ -267,8 +267,8 @@ export function briefForScheduledShort(input: {
   if (!series) return null;
   const named = seriesForTopic(series.id);
   const script = fitShortScript([series.hook, series.angle, series.hook].join("\n"), "kitchen", { subscribe: subscribeCtaOn() });
-  const plain = titleFromScript(script, series.title);
-  const title = named ? seriesTitle(named.name, seriesEpisode(named.name, input.recentTitles), plain) : plain;
+  const plain = series.title;
+  const title = named ? seriesTitle(named.name, seriesEpisode(named.name, input.recentTitles), plain) : fitTitle(plain);
   const content = contentForTrend({
     topic: title,
     niche: "home cooking, food storage, kitchen layout",
@@ -425,7 +425,7 @@ async function runSlot(
   const finalTitle = narration
     ? input.kind === "product"
       ? repairProductTitle(narration, row.title)
-      : titleFromScript(narration, row.title)
+      : titleOverlap(row.title, narration) >= 0.34 ? row.title : titleFromScript(narration, row.title)
     : row.title;
   if (input.kind === "product" && narration && finalTitle !== row.title) {
     log(deps, `${input.key} title repaired to match the narration: ${finalTitle}`);
@@ -554,6 +554,7 @@ async function startAttempt(
       channel: input.kind,
       requireProductDemo: input.kind === "product",
       recent: posts,
+      publishedTitles: publishedChannelTitles(ctx.db, input.destination.id),
       publishedToday: countShortsToday(ctx.db, input.destination.id),
       dailyCap: readShortsDailyCap(ctx.db)
     });

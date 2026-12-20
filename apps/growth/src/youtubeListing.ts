@@ -100,7 +100,7 @@ export function prepareYouTubeListing(
     sourceText,
     language: item.language
   });
-  const locked = item.source === "script-bank" || item.source === "kit";
+  const locked = item.source === "script-bank" || item.source === "kit" || item.source === "shorts-schedule" || item.source === "longform";
   const title = clickTitle({
     title: copy.title || item.title,
     locked,

@@ -47,6 +47,17 @@ describe("youtube listing", () => {
     );
     expect(prepared.copy.title?.toLowerCase()).toContain("herb");
     expect(prepared.copy.title).not.toBe("Herb storage");
+    const scheduled = prepareYouTubeListing(
+      {
+        source: "shorts-schedule",
+        title: "Salon video ad made in 60 seconds",
+        summary: "aspect-ratio switch for a salon.",
+        language: "en",
+        copy
+      },
+      { title: "Salon video ad made in 60 seconds", body: "Watch this hair salon's balayage special ad.", hashtags: [], language: "en" }
+    );
+    expect(scheduled.copy.title).toBe("Salon video ad made in 60 seconds");
     expect(listingKeywords("חיתוך בצל onion", "he")).toEqual(["חיתוך", "בצל"]);
   });
 });

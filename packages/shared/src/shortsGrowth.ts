@@ -22,6 +22,11 @@ export const PRODUCT_LINE_MAX_CHARS = 60;
 export const PRODUCT_SCRIPT_MAX_WORDS = 30;
 export const SHORTS_TITLE_MAX = 60;
 
+const DANGLING_TITLE_WORDS = new Set([
+  "a", "an", "the", "to", "of", "for", "in", "on", "with", "and", "or", "but", "because", "into",
+  "across", "from", "at", "by", "as", "is", "are", "was", "be", "that", "this", "your", "our", "its"
+]);
+
 export type ShortsChannelKind = "kitchen" | "product";
 export type ShortsGateMode = "plan" | "publish";
 export type ShortsGateDecision = "publish" | "block" | "review";
@@ -44,6 +49,8 @@ export type ShortsGateInput = {
   durationSeconds?: number | null;
   hashtags?: string[];
   recent?: Array<{ title: string; script?: string; featureId?: string; businessId?: string; publishedAt?: string }>;
+  /** Titles already published on this channel, including ones older than the 14-day window. */
+  publishedTitles?: string[];
   publishedToday?: number;
   dailyCap?: number;
   channel?: ShortsChannelKind;
@@ -284,13 +291,13 @@ export type ProductBusiness = {
 };
 
 export const PRODUCT_FEATURES: ProductFeature[] = [
-  { id: "branding", weight: 5, name: "automatic branding", aliases: ["automatic branding", "brand colors", "from a logo"], title: "{Business} ad with automatic branding from its logo", line: "Reelmino's automatic branding took the colors from its logo." },
-  { id: "one-sentence", weight: 5, name: "one sentence to full video", aliases: ["one sentence to full video", "one sentence"], title: "{Business} ad: one sentence to a full video", line: "Reelmino turned one sentence into this full video." },
-  { id: "aspect", weight: 4, name: "aspect-ratio switch", aliases: ["aspect-ratio switch", "aspect ratio"], title: "{Business} ad in vertical and wide with one switch", line: "Reelmino's aspect-ratio switch made it vertical and wide." },
-  { id: "multilingual", weight: 4, name: "multilingual voiceover", aliases: ["multilingual voiceover", "several languages"], title: "{Business} ad with a multilingual voiceover", line: "Multilingual voiceover can redo it in Hebrew or Spanish." },
-  { id: "templates", weight: 4, name: "business template", aliases: ["business templates", "business template"], title: "{Business} ad built from a business template", line: "Reelmino's business template built the whole ad." },
+  { id: "branding", weight: 4, name: "automatic branding", aliases: ["automatic branding", "brand colors", "from a logo"], title: "{Business} ad with automatic branding from its logo", line: "Reelmino's automatic branding took the colors from its logo." },
+  { id: "one-sentence", weight: 4, name: "one sentence to full video", aliases: ["one sentence to full video", "one sentence"], title: "{Business} ad: one sentence to a full video", line: "Reelmino turned one sentence into this full video." },
+  { id: "aspect", weight: 1, name: "aspect-ratio switch", aliases: ["aspect-ratio switch", "aspect ratio"], title: "{Business} ad in vertical and wide with one switch", line: "Reelmino's aspect-ratio switch made it vertical and wide." },
+  { id: "multilingual", weight: 1, name: "multilingual voiceover", aliases: ["multilingual voiceover", "several languages"], title: "{Business} ad with a multilingual voiceover", line: "Multilingual voiceover can redo it in Hebrew or Spanish." },
+  { id: "templates", weight: 3, name: "business template", aliases: ["business templates", "business template"], title: "{Business} ad built from a business template", line: "Reelmino's business template built the whole ad." },
   { id: "before-after", weight: 3, name: "before and after", aliases: ["before and after", "plain text"], title: "{Business} ad: plain text in, video out", line: "Reelmino's before and after: plain text in, video out." },
-  { id: "speed", weight: 5, name: "sixty second ad", aliases: ["60 seconds", "sixty second"], title: "{Business} video ad made in 60 seconds", line: "Reelmino made this whole ad in 60 seconds." }
+  { id: "speed", weight: 8, name: "sixty second ad", aliases: ["60 seconds", "sixty second"], title: "{Business} video ad made in 60 seconds", line: "Reelmino made this whole ad in 60 seconds." }
 ];
 
 export const PRODUCT_BUSINESSES: ProductBusiness[] = [
@@ -474,9 +481,10 @@ export function nextProductDemo(input: {
     .sort((a, b) => b.weight - a.weight || a.id.localeCompare(b.id));
   const features = ranked.filter((feature) => feature.id !== last?.featureId);
   const pool = features.length ? features : ranked;
+  const bag = pool.flatMap((feature) => Array.from({ length: Math.max(1, Math.round(feature.weight)) }, () => feature));
   const salt = input.salt ?? 0;
-  for (let step = 0; step < pool.length; step += 1) {
-    const indexed = pool[(salt + step) % pool.length];
+  for (let step = 0; step < bag.length; step += 1) {
+    const indexed = bag[(salt + step) % bag.length];
     const feature = step === 0 && input.preferredFeatureId
       ? pool.find((item) => item.id === input.preferredFeatureId) ?? indexed
       : indexed;
@@ -487,7 +495,15 @@ export function nextProductDemo(input: {
     });
     const choices = businesses.length ? businesses : PRODUCT_BUSINESSES.filter((business) => business.id !== last?.businessId);
     const fallback = choices.length ? choices : PRODUCT_BUSINESSES;
-    const business = fallback[salt % fallback.length];
+    const preferredBusiness = ["salon", "real-estate"];
+    const ordered = [...fallback].sort((a, b) => {
+      const rank = (id: string) => {
+        const at = preferredBusiness.indexOf(id);
+        return at === -1 ? preferredBusiness.length : at;
+      };
+      return rank(a.id) - rank(b.id);
+    });
+    const business = ordered[salt % ordered.length];
     if (!feature || !business) continue;
     const demo = buildProductDemo(feature, business);
     if (demo.title.length > SHORTS_TITLE_MAX || productScriptProblems(demo.script, demo.title).length) continue;
@@ -528,13 +544,36 @@ export function textMatchesLanguage(text: string, language: string): boolean {
   return latin > 0 && latin > hebrew;
 }
 
+function trimDanglingTitle(title: string): string {
+  const words = title.split(/\s+/).filter(Boolean);
+  while (words.length > 3 && DANGLING_TITLE_WORDS.has((words[words.length - 1] ?? "").toLowerCase().replace(/[^a-z]/g, ""))) {
+    words.pop();
+  }
+  return words.join(" ");
+}
+
 export function fitTitle(title: string): string {
   const clean = title.replace(/\s+/g, " ").trim();
-  if (clean.length <= SHORTS_TITLE_MAX) return clean;
+  if (clean.length <= SHORTS_TITLE_MAX) return trimDanglingTitle(clean);
   const cut = clean.slice(0, SHORTS_TITLE_MAX + 1);
   const space = cut.lastIndexOf(" ");
   const fitted = (space >= 12 ? cut.slice(0, space) : clean.slice(0, SHORTS_TITLE_MAX)).trim();
-  return fitted.replace(/[\s,.:;|-]+$/g, "");
+  return trimDanglingTitle(fitted.replace(/[\s,.:;|-]+$/g, ""));
+}
+
+/** Why a Short title is not fit to publish. Null when the title is fine. */
+export function brokenShortTitle(title: string): string | null {
+  const clean = title.replace(/\s+/g, " ").trim();
+  if (/^an original short about\b/i.test(clean)) return "starts with An original short about";
+  if (/\bfor a online\b/i.test(clean)) return "contains for a online";
+  const lower = clean.toLowerCase();
+  if (PRODUCT_FEATURES.some((feature) => lower.startsWith(feature.name.toLowerCase()) || lower.startsWith(`${feature.id} `) || lower === feature.id)) {
+    return "starts with a feature slug";
+  }
+  if (/:\s+[A-Za-z][\w-]*$/.test(clean)) return "ends on a stray word";
+  const last = (clean.split(/\s+/).pop() ?? "").toLowerCase().replace(/[^a-z]/g, "");
+  if (DANGLING_TITLE_WORDS.has(last)) return "ends on a dangling word";
+  return null;
 }
 
 export function isGenericTitle(title: string): boolean {
@@ -966,6 +1005,10 @@ export function evaluateShortsGate(input: ShortsGateInput): ShortsGateResult {
 
   if (title.length < 2) reasons.push("Title is empty.");
   else if (isGenericTitle(title) || titleLooksLikePrompt(title)) reasons.push(`Title is generic or looks like a prompt: ${title}.`);
+  const broken = brokenShortTitle(title);
+  if (broken) reasons.push(`Title is not viewer-facing (${broken}): ${title}.`);
+  const published = (input.publishedTitles ?? []).some((item) => item.replace(/\s+/g, " ").trim().toLowerCase() === title.toLowerCase());
+  if (published) reasons.push(`Title was already published on this channel: ${title}.`);
   if (title && /\p{Script=Hebrew}/u.test(title) && !language.toLowerCase().startsWith("he")) {
     reasons.push("Title language does not match the channel language.");
   }

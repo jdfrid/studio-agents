@@ -119,6 +119,10 @@ describe("shorts schedule", () => {
     const kitchen = briefForScheduledShort({ kind: "kitchen", recentTitles: [] });
     const product = briefForScheduledShort({ kind: "product", recentTitles: [] });
     expect(kitchen?.title.toLowerCase()).toMatch(/herb|produce|leftover|fridge|kitchen/);
+    expect(kitchen?.title.toLowerCase()).not.toMatch(/^an original short about/);
+    expect(kitchen?.title.toLowerCase()).not.toMatch(/\b(a|the|to|into|across)$/);
+    expect(product?.title.toLowerCase()).not.toMatch(/aspect-ratio switch|multilingual voiceover|for a online/);
+    expect(product?.title).not.toMatch(/:\s+\w+$/);
     expect(String(kitchen?.brief.instructions)).toContain("15 to 20");
     expect(kitchen?.brief.durationSeconds).toBe(20);
     expect(product?.title.toLowerCase()).not.toMatch(/herb|produce|fridge|leftover/);
@@ -337,6 +341,6 @@ describe("shorts schedule", () => {
     );
     expect(comments).toHaveLength(1);
     expect(comments[0]).toContain("https://reelmino.com");
-    expect(comments[0]).toMatch(/bakery in tel aviv|family restaurant|apartment|gym|salon|online shop/i);
+    expect(comments[0]).toMatch(/bakery in tel aviv|family restaurant|real estate|apartment|gym|salon|online shop/i);
   });
 });

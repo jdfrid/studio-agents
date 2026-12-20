@@ -66,6 +66,24 @@ export function recentChannelPosts(
   });
 }
 
+export function publishedChannelTitles(db: GrowthDb, destinationId: string, exceptJobId?: string): string[] {
+  const rows = db
+    .prepare(
+      `SELECT items.title AS title, jobs.handle_json AS handle_json
+       FROM jobs JOIN items ON items.id = jobs.item_id
+       WHERE jobs.network = 'youtube' AND jobs.destination_id = ? AND jobs.status IN ('published', 'processing', 'uploading', 'draft')
+       AND jobs.id != ?
+       ORDER BY jobs.created_at DESC LIMIT 200`
+    )
+    .all(destinationId, exceptJobId ?? "") as Array<{ title?: string; handle_json?: string }>;
+  return rows.map((row) => {
+    const handle = parseJson(row.handle_json);
+    const caption = record(handle.caption);
+    const snippet = record(handle.snippet);
+    return stringValue(snippet.title) || stringValue(caption.title) || row.title || "";
+  }).filter(Boolean);
+}
+
 export function mp4DurationSeconds(body: Uint8Array): number | null {
   const view = Buffer.from(body);
   const at = view.indexOf("mvhd");
@@ -159,6 +177,7 @@ export async function reviewYoutubeShort(input: {
     channel,
     requireProductDemo: input.item.source !== "longform" && isReelminoProductChannel(input.destination),
     recent: recentChannelPosts(input.db, input.destination.id, now, input.exceptJobId),
+    publishedTitles: publishedChannelTitles(input.db, input.destination.id, input.exceptJobId),
     publishedToday: countShortsToday(input.db, input.destination.id, now, input.exceptJobId),
     dailyCap: readShortsDailyCap(input.db),
     titleVerdict

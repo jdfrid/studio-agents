@@ -116,11 +116,11 @@ export type PublishCopyOptions = {
 
 function trendCaption(item: Item, locked?: CaptionLock | null): CaptionLock | null {
   if (locked?.body?.trim()) return locked;
-  if (item.source !== "youtube-trend" && item.source !== "script-bank") return null;
+  if (item.source !== "youtube-trend" && item.source !== "script-bank" && item.source !== "shorts-schedule" && item.source !== "longform") return null;
   const title = item.copy.youtube?.title?.trim() || item.title;
-  const body = item.copy.youtube?.body?.trim();
+  const body = item.copy.youtube?.body?.trim() || item.copy.article?.description?.trim() || item.summary;
   if (!body) return null;
-  return { angleKind: "outcome", frame: 0, title: title.slice(0, 90), body };
+  return { angleKind: "outcome", frame: 0, title: title.slice(0, 60), body };
 }
 
 export function publishCopy(item: Item, network: string, campaign?: string, options?: PublishCopyOptions): PackageCopyInput {
