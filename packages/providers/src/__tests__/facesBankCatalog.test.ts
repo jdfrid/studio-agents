@@ -5,12 +5,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 describe("ingested faces bank catalog", () => {
-  it("loads all 49 supplementary portraits through the runtime schema", () => {
+  it("loads the AI portraits plus the first two FaceStudio batches", () => {
     const bank = loadFacesBank();
     const parsed = parseFacesBankManifest(JSON.parse(readFileSync(join(bank.dir, "manifest.json"), "utf8")));
-    expect(parsed.faces).toHaveLength(49);
-    expect(availableFaces(bank)).toHaveLength(49);
+    expect(parsed.faces).toHaveLength(469);
+    expect(availableFaces(bank)).toHaveLength(469);
     expect(bank.faces.every((face) => face.available)).toBe(true);
+    expect(parsed.faces.filter((face) => face.source === "ai-generated")).toHaveLength(49);
+    expect(parsed.faces.filter((face) => face.source === "facestudio")).toHaveLength(420);
   });
 
   it("spot-checks child, Jewish, Haredi, Muslim, and quirky briefs", () => {
