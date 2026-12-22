@@ -1,20 +1,25 @@
 #!/usr/bin/env node
 /**
- * Ingest FaceStudio portraits into assets/faces-bank.
+ * Ingest portraits into assets/faces-bank.
  *
  *   node scripts/ingest-faces-bank.mjs --from ./export --meta ./export/faces.json
  *
- * --meta is a JSON array of face records. `file` is the source filename inside --from.
+ * --meta is a JSON array of face records. `file` is the source path inside --from.
  * Existing manifest entries with the same id are replaced.
+ * Every written row is parsed with the same runtime schema the API/worker loader uses.
  */
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, extname, join, resolve } from "node:path";
+import { extname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { spawnSync } from "node:child_process";
 
 const args = parseArgs(process.argv.slice(2));
 if (!args.from || !args.meta) {
   console.error("Usage: node scripts/ingest-faces-bank.mjs --from <dir> --meta <faces.json> [--bank <dir>] [--allow-small]");
   process.exit(1);
 }
+
+const { parseFaceRecord, parseFacesBankManifest } = await loadRuntimeSchema();
 
 const bankDir = resolve(args.bank || join(process.cwd(), "assets", "faces-bank"));
 const imagesDir = join(bankDir, "images");
@@ -27,32 +32,22 @@ if (!Array.isArray(incoming)) {
   process.exit(1);
 }
 
-const manifest = existsSync(manifestPath)
-  ? JSON.parse(readFileSync(manifestPath, "utf8"))
-  : { version: 1, source: "facestudio", faces: [] };
-const byId = new Map((manifest.faces ?? []).map((face) => [face.id, face]));
+const existing = existsSync(manifestPath)
+  ? parseFacesBankManifest(JSON.parse(readFileSync(manifestPath, "utf8")))
+  : parseFacesBankManifest({ version: 1, source: "facestudio", faces: [] });
+const byId = new Map(existing.faces.map((face) => [face.id, face]));
 
-const AGE = new Set(["child", "young_adult", "adult", "elderly"]);
-const GENDER = new Set(["male", "female"]);
-const ETHNICITY = new Set(["black", "white", "east_asian", "south_asian", "middle_eastern", "hispanic", "mixed", "other"]);
-const RELIGION = new Set(["none", "jewish", "jewish_orthodox", "jewish_haredi", "muslim", "christian", "christian_orthodox", "hindu", "buddhist", "other"]);
-const STYLE = new Set(["everyday", "professional", "quirky", "religious", "traditional"]);
 const MIME = { ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp" };
 
 let ingested = 0;
 let skipped = 0;
 
 for (const raw of incoming) {
-  const id = String(raw.id ?? "").trim();
-  if (!/^[a-z0-9][a-z0-9._-]*$/i.test(id)) {
-    console.warn(`skip: invalid id ${JSON.stringify(raw.id)}`);
-    skipped += 1;
-    continue;
-  }
-  const sourceName = String(raw.file ?? `${id}.jpg`);
+  const id = String(raw?.id ?? "").trim();
+  const sourceName = String(raw?.file ?? `${id}.jpg`);
   const sourcePath = resolve(args.from, sourceName);
   if (!existsSync(sourcePath)) {
-    console.warn(`skip ${id}: missing file ${sourcePath}`);
+    console.warn(`skip ${id || JSON.stringify(raw?.id)}: missing file ${sourcePath}`);
     skipped += 1;
     continue;
   }
@@ -70,39 +65,60 @@ for (const raw of incoming) {
     skipped += 1;
     continue;
   }
-  if (!AGE.has(raw.ageGroup) || !GENDER.has(raw.gender) || !ETHNICITY.has(raw.ethnicity)) {
-    console.warn(`skip ${id}: ageGroup/gender/ethnicity missing or invalid`);
+
+  const destName = `${id}${ext === ".jpeg" ? ".jpg" : ext}`;
+  let record;
+  try {
+    record = parseFaceRecord({
+      id,
+      file: `images/${destName}`,
+      mimeType,
+      ageGroup: raw.ageGroup,
+      gender: raw.gender,
+      ethnicity: raw.ethnicity,
+      religion: raw.religion,
+      style: raw.style,
+      tags: raw.tags,
+      labelHe: raw.labelHe,
+      labelEn: raw.labelEn,
+      enabled: raw.enabled,
+      ...(raw.source != null && raw.source !== "" ? { source: raw.source } : {}),
+      ...(raw.notes != null && raw.notes !== "" ? { notes: raw.notes } : {})
+    });
+  } catch (error) {
+    console.warn(`skip ${id || JSON.stringify(raw?.id)}: ${error instanceof Error ? error.message : String(error)}`);
     skipped += 1;
     continue;
   }
 
-  const destName = `${id}${ext === ".jpeg" ? ".jpg" : ext}`;
   copyFileSync(sourcePath, join(imagesDir, destName));
-  byId.set(id, {
-    id,
-    file: `images/${destName}`,
-    mimeType,
-    ageGroup: raw.ageGroup,
-    gender: raw.gender,
-    ethnicity: raw.ethnicity,
-    religion: RELIGION.has(raw.religion) ? raw.religion : "none",
-    style: STYLE.has(raw.style) ? raw.style : "everyday",
-    tags: Array.isArray(raw.tags) ? raw.tags.map(String).slice(0, 40) : [],
-    labelHe: String(raw.labelHe || raw.labelEn || id),
-    labelEn: String(raw.labelEn || raw.labelHe || id),
-    enabled: raw.enabled !== false,
-    source: raw.source || "facestudio",
-    ...(raw.notes ? { notes: String(raw.notes) } : {})
-  });
+  byId.set(record.id, record);
   ingested += 1;
-  console.log(`ingested ${id} -> images/${destName}${size ? ` (${size.width}x${size.height})` : ""}`);
+  console.log(`ingested ${record.id} -> images/${destName}${size ? ` (${size.width}x${size.height})` : ""}`);
 }
 
-manifest.version = 1;
-manifest.source = manifest.source || "facestudio";
-manifest.faces = [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
+const manifest = parseFacesBankManifest({
+  version: 1,
+  source: existing.source || "facestudio",
+  imageConstraints: existing.imageConstraints,
+  faces: [...byId.values()].sort((a, b) => a.id.localeCompare(b.id))
+});
 writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 console.log(`done: ${ingested} ingested, ${skipped} skipped, ${manifest.faces.length} total in ${manifestPath}`);
+
+async function loadRuntimeSchema() {
+  const dist = resolve(process.cwd(), "packages/shared/dist/index.js");
+  if (!existsSync(dist)) {
+    const built = spawnSync("pnpm", ["--filter", "@studio/shared", "build"], {
+      cwd: process.cwd(),
+      stdio: "inherit"
+    });
+    if (built.status !== 0) {
+      throw new Error("Could not build @studio/shared for ingest schema validation");
+    }
+  }
+  return import(pathToFileURL(dist).href);
+}
 
 function parseArgs(argv) {
   const out = { allowSmall: false };

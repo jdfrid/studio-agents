@@ -2,7 +2,7 @@
 
 Reference portraits used by the video pipeline when a run needs a person and the user did not upload cast photos.
 
-Real FaceStudio images are ingested here. Do not commit placeholder or invented production faces.
+Portraits are ingested here from FaceStudio and, for categories FaceStudio does not cover, from approved supplementary AI portraits. Do not commit placeholder color-square stand-ins.
 
 ## Layout
 
@@ -37,7 +37,8 @@ Each `manifest.faces[]` entry:
 | `ageGroup` | `child` \| `young_adult` \| `adult` \| `elderly` |
 | `gender` | `male` \| `female` |
 | `ethnicity` | `black` \| `white` \| `east_asian` \| `south_asian` \| `middle_eastern` \| `hispanic` \| `mixed` \| `other` |
-| `religion` | `none` \| `jewish` \| `jewish_orthodox` \| `jewish_haredi` \| `muslim` \| `christian` \| `christian_orthodox` \| `hindu` \| `buddhist` \| `other` |
+| `religion` | `none` \| `jewish` \| `jewish_orthodox` \| `jewish_haredi` \| `muslim` \| `christian` \| `christian_orthodox` \| `hindu` \| `buddhist` \| `sikh` \| `other` |
+| `source` | Optional origin, e.g. `facestudio` or `ai-generated` |
 | `style` | `everyday` \| `professional` \| `quirky` \| `religious` \| `traditional` |
 | `tags` | Free-form match tokens |
 | `labelHe` / `labelEn` | UI labels |
@@ -55,6 +56,6 @@ Cover the bank with children, young adults, adults, elderly, men, women, Black, 
 node scripts/ingest-faces-bank.mjs --from /path/to/facestudio-export --meta /path/to/faces.json
 ```
 
-The script copies images into `images/`, rewrites `file` to `images/<id>.<ext>`, validates the schema, and updates `manifest.json`. Missing files are skipped. Undersized images are rejected unless `--allow-small` is passed.
+The script copies images into `images/`, rewrites `file` to `images/<id>.<ext>`, validates every row with the same runtime `FaceRecordSchema` / `FacesBankManifestSchema` used by the loader, and updates `manifest.json`. Unknown fields are stripped. Missing or invalid rows are skipped. Undersized images are rejected unless `--allow-small` is passed.
 
 Until at least one enabled image exists on disk, selection returns `bank_empty` and the pipeline keeps inventing fictional faces as before.

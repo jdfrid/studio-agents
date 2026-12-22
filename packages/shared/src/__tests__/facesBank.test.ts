@@ -251,6 +251,27 @@ describe("faces bank helpers", () => {
     expect(attrs.gender).toBe("female");
   });
 
+  it("does not treat Hebrew יהודי as south_asian הודי", () => {
+    for (const sourceText of ["יהודי", "אישה יהודיה", "משפחה יהודית", "קהילה של יהודים"]) {
+      const attrs = inferFaceAttributes({ catalog, sourceText });
+      expect(attrs.religion).toBe("jewish");
+      expect(attrs.ethnicity).not.toBe("south_asian");
+    }
+    const indian = inferFaceAttributes({ catalog, sourceText: "איש הודי עם טורבן" });
+    expect(indian.ethnicity).toBe("south_asian");
+  });
+
+  it("matches a Hebrew Jewish brief to a Jewish, Orthodox, or Haredi face", () => {
+    const selected = selectFacesFromBank({
+      catalog,
+      title: "קהילה יהודית",
+      sourceText: "סרטון על משפחה יהודית בירושלים",
+      seed: "jewish-he"
+    });
+    expect(["jewish", "jewish_orthodox", "jewish_haredi"]).toContain(selected.faces[0]?.religion);
+    expect(selected.attributes.ethnicity).not.toBe("south_asian");
+  });
+
   it("describes selected faces for downstream prompts", () => {
     const text = facesBankCastInstruction([catalog[3]!]);
     expect(text).toMatch(/FACES BANK/);

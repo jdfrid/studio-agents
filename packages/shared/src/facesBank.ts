@@ -24,6 +24,7 @@ export const FACE_RELIGIONS = [
   "christian_orthodox",
   "hindu",
   "buddhist",
+  "sikh",
   "other"
 ] as const;
 export const FACE_STYLES = ["everyday", "professional", "quirky", "religious", "traditional"] as const;
@@ -75,6 +76,15 @@ export const FacesBankManifestSchema = z.object({
   faces: z.array(FaceRecordSchema).default([])
 });
 export type FacesBankManifest = z.infer<typeof FacesBankManifestSchema>;
+
+/** Runtime parsers shared by the API/worker loader and the ingest script. */
+export function parseFaceRecord(input: unknown): FaceRecord {
+  return FaceRecordSchema.parse(input);
+}
+
+export function parseFacesBankManifest(input: unknown): FacesBankManifest {
+  return FacesBankManifestSchema.parse(input);
+}
 
 export type FaceMatchAttributes = {
   ageGroup?: FaceAgeGroup;
@@ -343,6 +353,7 @@ function religionScore(faceReligion: FaceReligion, wanted: FaceReligion): number
   ) {
     return 7;
   }
+  if (wanted === "sikh" && faceReligion === "sikh") return 12;
   return faceReligion === "none" ? -2 : -6;
 }
 
@@ -402,7 +413,7 @@ function inferEthnicityFromText(blob: string): FaceEthnicity | undefined {
   if (/\bblack\b|african|שחור|שחורה|אתיופ/i.test(blob)) return "black";
   if (/\bwhite\b|caucasian|לבן|לבנה|אשכנז/i.test(blob)) return "white";
   if (/מזרח.?אסי|סיני|יפני|קוריאנ|chinese|japanese|korean|east asian/i.test(blob)) return "east_asian";
-  if (/הודי|indian|south asian/i.test(blob)) return "south_asian";
+  if (SOUTH_ASIAN_HE_RE.test(blob) || /\bindian\b|south asian/i.test(blob)) return "south_asian";
   if (/מזרח.?תיכונ|ערבי|middle eastern|arab/i.test(blob)) return "middle_eastern";
   if (/hispanic|latino|latina|לטינ/i.test(blob)) return "hispanic";
   return undefined;
@@ -411,9 +422,10 @@ function inferEthnicityFromText(blob: string): FaceEthnicity | undefined {
 function inferReligionFromText(blob: string): FaceReligion | undefined {
   if (/חרד|haredi|ultra.?orthodox|שטריימל|black hat.*jewish/i.test(blob)) return "jewish_haredi";
   if (/אורתודוכס.?יהוד|orthodox jewish|כיפה|kippah|yarmulke/i.test(blob)) return "jewish_orthodox";
-  if (/בית כנסת|synagogue|רב\b|jewish|יהודי|יהודיה|שבת/i.test(blob)) return "jewish";
+  if (/בית כנסת|synagogue|רב\b|jewish|שבת/i.test(blob) || JEWISH_HE_RE.test(blob)) return "jewish";
   if (/מסגד|mosque|muslim|islam|מוסלמ|חיג.?אב|hijab|imam|רמדאן/i.test(blob)) return "muslim";
   if (/נזיר|monk|nun|כומר|priest|church|כנסי|christian|נוצר/i.test(blob)) return "christian";
+  if (/sikh|סיקי|טורבן|\bturban\b/i.test(blob)) return "sikh";
   if (/hindu|הינדו|מקדש הודי/i.test(blob)) return "hindu";
   if (/buddh|בודה/i.test(blob)) return "buddhist";
   return undefined;
@@ -469,3 +481,8 @@ const ELDERLY_RE = /סבתא|סבא|קשיש|זקן|זקנה|elderly|senior|gran
 const YOUNG_RE = /צעיר|צעירה|סטודנט|young adult|college|teen/i;
 const FEMALE_RE = /סבתא|אישה|אשה|בחורה|ילדה|אמא|נקבה|\bwoman\b|\bwomen\b|\blady\b|\bgirl\b|grandma|grandmother|mother|female/i;
 const MALE_RE = /סבא|גבר|בחור|ילד(?!ה)|אבא|זכר|\bman\b|\bmen\b|\bguy\b|\bboy\b|grandpa|grandfather|father|\bmale\b/i;
+
+/** Hebrew letters are not `\w`, so `\b` cannot separate יהודי from הודי. */
+const HEBREW_LETTER = "\\u0590-\\u05FF";
+const JEWISH_HE_RE = new RegExp(`(?:^|[^${HEBREW_LETTER}])יהודי(?:ה|ם|ת|ות)?(?=$|[^${HEBREW_LETTER}])`);
+const SOUTH_ASIAN_HE_RE = new RegExp(`(?:^|[^${HEBREW_LETTER}])הודי(?:ה|ם|ות)?(?=$|[^${HEBREW_LETTER}])`);
