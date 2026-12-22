@@ -5,14 +5,19 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 describe("ingested faces bank catalog", () => {
-  it("loads the AI portraits plus the first two FaceStudio batches", () => {
+  it("loads the AI portraits plus all four FaceStudio batches", () => {
     const bank = loadFacesBank();
     const parsed = parseFacesBankManifest(JSON.parse(readFileSync(join(bank.dir, "manifest.json"), "utf8")));
-    expect(parsed.faces).toHaveLength(469);
-    expect(availableFaces(bank)).toHaveLength(469);
+    expect(parsed.faces).toHaveLength(649);
+    expect(availableFaces(bank)).toHaveLength(649);
     expect(bank.faces.every((face) => face.available)).toBe(true);
     expect(parsed.faces.filter((face) => face.source === "ai-generated")).toHaveLength(49);
-    expect(parsed.faces.filter((face) => face.source === "facestudio")).toHaveLength(420);
+    expect(parsed.faces.filter((face) => face.source === "facestudio")).toHaveLength(600);
+    expect(parsed.faces.filter((face) => face.id.startsWith("fs-el-"))).toHaveLength(120);
+    expect(parsed.faces.filter((face) => face.id.startsWith("fs-hw-"))).toHaveLength(60);
+    expect(parsed.faces.filter((face) => face.ageGroup === "elderly").length).toBeGreaterThanOrEqual(120);
+    expect(parsed.faces.some((face) => face.tags.includes("headwear"))).toBe(true);
+    expect(parsed.faces.some((face) => face.tags.includes("kippah") && face.religion === "jewish_orthodox")).toBe(true);
   });
 
   it("spot-checks child, Jewish, Haredi, Muslim, and quirky briefs", () => {
