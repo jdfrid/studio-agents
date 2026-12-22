@@ -155,6 +155,7 @@ export function remixAttachmentsFromBrief(
   if (kept.length) return kept;
 
   for (const anchor of unusedAnchors) {
+    if (anchor.role === "faces_bank") continue;
     kept.push({
       name: anchor.name,
       mimeType: anchor.mimeType,

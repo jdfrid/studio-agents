@@ -202,6 +202,19 @@ export const en = {
     heading: "Look of the scene",
     help: "Place, weather, time of day, and clothing. These override an uploaded selfie’s background and outfit; faces stay."
   },
+  facesBank: {
+    heading: "Faces bank",
+    help: "When the video needs a person and you did not upload a character photo, we pick a matching face. You can also choose one or two faces yourself.",
+    empty: "The faces bank is ready for FaceStudio portraits. Until those images are ingested, videos keep the current fictional-cast flow.",
+    userPhotosWin: "Uploaded character photos override the faces bank.",
+    filter: "Filter faces",
+    filterPlaceholder: "Age, gender, religion, quirky…",
+    modes: {
+      auto: "Automatic — match the brief",
+      off: "Do not use a bank face",
+      explicit: "Pick faces from the bank"
+    }
+  },
   filmStyle: {
     heading: "Film style",
     help: "A named look for the whole video: picture, camera, and a move only this style can do. Optional.",
@@ -660,6 +673,19 @@ export const he = {
   look: {
     heading: "מראה הסצנה",
     help: "מיקום, מזג אוויר, שעה ולבוש. אלה גוברים על הרקע והבגדים בתמונת סלפי; הפנים נשארות."
+  },
+  facesBank: {
+    heading: "מאגר פרצופים",
+    help: "כשהסרטון צריך אדם ולא העליתם תמונת דמות, נבחר פרצוף מתאים מהמאגר. אפשר גם לבחור פרצוף אחד או שניים בעצמכם.",
+    empty: "המאגר מוכן לקליטת פרצופים מ-FaceStudio. עד שהתמונות ייכנסו, הסרטונים ממשיכים עם דמויות בדיוניות כמו היום.",
+    userPhotosWin: "תמונות דמות שהועלו גוברות על מאגר הפרצופים.",
+    filter: "סינון פרצופים",
+    filterPlaceholder: "גיל, מגדר, דת, פרצוף מוזר…",
+    modes: {
+      auto: "אוטומטי — לפי הבריף",
+      off: "בלי פרצוף מהמאגר",
+      explicit: "בחירה מהמאגר"
+    }
   },
   filmStyle: {
     heading: "סגנון קולנועי",

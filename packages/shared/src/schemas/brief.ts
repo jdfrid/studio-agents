@@ -141,7 +141,7 @@ export const BriefOutputSchema = z.object({
         name: z.string(),
         gcsPath: z.string(),
         mimeType: z.string(),
-        role: z.enum(["anchor", "scene", "product"]).default("anchor"),
+        role: z.enum(["anchor", "scene", "product", "faces_bank"]).default("anchor"),
         sceneId: z.string().optional()
       })
     )
@@ -185,6 +185,22 @@ export const BriefOutputSchema = z.object({
   /** Gemini TTS prebuilt voice chosen from creative voice gender. */
   ttsVoiceName: z.string().max(40).nullable().optional(),
   /** Echo of user creative controls for package/render flags. */
-  creative: CreativeOptionsSchema.optional()
+  creative: CreativeOptionsSchema.optional(),
+  /** Faces chosen from the system faces bank for this run (empty when unused). */
+  selectedFaces: z
+    .array(
+      z.object({
+        id: z.string(),
+        labelHe: z.string(),
+        labelEn: z.string(),
+        ageGroup: z.string(),
+        gender: z.string(),
+        ethnicity: z.string(),
+        religion: z.string(),
+        style: z.string(),
+        reason: z.string()
+      })
+    )
+    .default([])
 });
 export type BriefOutput = z.infer<typeof BriefOutputSchema>;

@@ -1,0 +1,17 @@
+[
+  {
+    "id": "elderly-woman-white-everyday-01",
+    "file": "elderly-woman-white-everyday-01.jpg",
+    "mimeType": "image/jpeg",
+    "ageGroup": "elderly",
+    "gender": "female",
+    "ethnicity": "white",
+    "religion": "none",
+    "style": "everyday",
+    "tags": ["grandmother", "elderly", "woman"],
+    "labelHe": "אישה מבוגרת",
+    "labelEn": "Elderly woman",
+    "enabled": true,
+    "source": "facestudio"
+  }
+]

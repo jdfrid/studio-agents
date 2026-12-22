@@ -13,3 +13,4 @@ export * from "./monitoring/index.js";
 export * from "./monitoring/capacity.js";
 export * from "./moderation/creem.js";
 export * from "./social/index.js";
+export * from "./facesBankStore.js";

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { apiGet, apiPost } from "./api.js";
+import { apiGet, apiHref, apiPost } from "./api.js";
 import { useAuth } from "./AuthContext.js";
 import { useCreativeCatalog } from "./creativeCatalog.js";
 import { creativePayloadForRequest } from "./creativePayload.js";
@@ -45,6 +45,19 @@ import {
   isRenderProfileId,
   renderProfileLabel
 } from "@studio/shared";
+
+type FacesBankFace = {
+  id: string;
+  ageGroup: string;
+  gender: string;
+  ethnicity: string;
+  religion: string;
+  style: string;
+  tags: string[];
+  labelHe: string;
+  labelEn: string;
+  imageUrl: string;
+};
 
 const VIDEO_GOALS = ["product", "service", "brand", "social", "explainer", "event", "other"] as const;
 const DESIRED_ACTIONS = ["buy", "visit_site", "submit_details", "contact", "learn", "remember_brand", "none"] as const;
@@ -136,6 +149,8 @@ export function CreateVideoForm({
   }));
   const [catalogSelections, setCatalogSelections] = useState<Record<string, string | number>>({});
   const [keptAttachments, setKeptAttachments] = useState<RemixKeptAttachment[]>([]);
+  const [facesBank, setFacesBank] = useState<FacesBankFace[]>([]);
+  const [facesBankFilter, setFacesBankFilter] = useState("");
   const [remixSourceTitle, setRemixSourceTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -247,6 +262,20 @@ export function CreateVideoForm({
   }, [sourceRunId]);
 
   // An idea typed on the landing page before signup wins over an older local draft.
+  useEffect(() => {
+    let cancelled = false;
+    void apiGet<{ faces: FacesBankFace[] }>("/config/faces-bank")
+      .then((payload) => {
+        if (!cancelled) setFacesBank(payload.faces ?? []);
+      })
+      .catch(() => {
+        if (!cancelled) setFacesBank([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   useEffect(() => {
     if (sourceRunId) return;
     const pending = takePendingBrief();
@@ -901,7 +930,7 @@ export function CreateVideoForm({
       title: t("advanced.groups.camera.title"),
       description: t("advanced.groups.camera.description"),
       fields: [
-        ...fieldsFor("visual").filter((field) => field.key !== "lighting"),
+        ...fieldsFor("visual").filter((field) => field.key !== "lighting" && field.key !== "faceMode"),
         ...fieldsFor("render").filter(
           (field) => field.key !== "preferHeygenDub" && !basicKeys.has(field.key)
         )
@@ -1600,6 +1629,91 @@ export function CreateVideoForm({
             </label>
           ))}
         </div>
+      </section>
+
+      <section className="create-topic-card faces-bank-section adjustments-only" aria-labelledby="faces-bank-heading">
+        <div className="form-section-heading">
+          <span className="form-section-icon" aria-hidden>☺</span>
+          <div>
+            <h2 id="faces-bank-heading">{t("facesBank.heading")}</h2>
+            <p>{t("facesBank.help")}</p>
+          </div>
+        </div>
+        <div className="faces-bank-modes">
+          {(["auto", "off", "explicit"] as const).map((mode) => (
+            <label key={mode}>
+              <input
+                type="radio"
+                name="faceMode"
+                checked={(creative.faceMode ?? "auto") === mode}
+                onChange={() =>
+                  setCreative((previous) => ({
+                    ...previous,
+                    faceMode: mode,
+                    ...(mode !== "explicit" ? { faceId: undefined, faceIdB: undefined } : {})
+                  }))
+                }
+              />
+              <span>{t(`facesBank.modes.${mode}`)}</span>
+            </label>
+          ))}
+        </div>
+        {visualFiles.length ? <p className="muted">{t("facesBank.userPhotosWin")}</p> : null}
+        {!facesBank.length ? <p className="muted">{t("facesBank.empty")}</p> : null}
+        {facesBank.length && (creative.faceMode ?? "auto") !== "off" ? (
+          <>
+            <label className="field-block">
+              {t("facesBank.filter")}
+              <input
+                value={facesBankFilter}
+                onChange={(event) => setFacesBankFilter(event.target.value)}
+                placeholder={t("facesBank.filterPlaceholder")}
+              />
+            </label>
+            <div className="faces-bank-grid">
+              {facesBank
+                .filter((face) => {
+                  const q = facesBankFilter.trim().toLowerCase();
+                  if (!q) return true;
+                  return [face.id, face.labelHe, face.labelEn, face.ageGroup, face.gender, face.ethnicity, face.religion, face.style, ...(face.tags ?? [])]
+                    .join(" ")
+                    .toLowerCase()
+                    .includes(q);
+                })
+                .map((face) => {
+                  const selected = creative.faceId === face.id || creative.faceIdB === face.id;
+                  return (
+                    <button
+                      key={face.id}
+                      type="button"
+                      className={`faces-bank-card${selected ? " selected" : ""}`}
+                      onClick={() =>
+                        setCreative((previous) => {
+                          if (previous.faceId === face.id) {
+                            return { ...previous, faceMode: "explicit", faceId: previous.faceIdB, faceIdB: undefined };
+                          }
+                          if (previous.faceIdB === face.id) {
+                            return { ...previous, faceMode: "explicit", faceIdB: undefined };
+                          }
+                          if (!previous.faceId) return { ...previous, faceMode: "explicit", faceId: face.id };
+                          if (!previous.faceIdB && previous.faceId !== face.id) {
+                            return { ...previous, faceMode: "explicit", faceIdB: face.id };
+                          }
+                          return { ...previous, faceMode: "explicit", faceId: face.id, faceIdB: undefined };
+                        })
+                      }
+                    >
+                      <img src={apiHref(face.imageUrl)} alt={uiLocale === "en" ? face.labelEn : face.labelHe} />
+                      <strong>{uiLocale === "en" ? face.labelEn : face.labelHe}</strong>
+                      <small>
+                        {face.ageGroup} · {face.gender} · {face.ethnicity}
+                      </small>
+                    </button>
+                  );
+                })}
+            </div>
+          </>
+        ) : null}
       </section>
 
       <details

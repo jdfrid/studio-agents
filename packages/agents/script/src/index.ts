@@ -35,6 +35,8 @@ import {
   usesLipSyncVideoProvider,
   userFacingLanguageInstruction,
   visualPlateCount,
+  isCastVisualAnchor,
+  facesBankCastInstruction,
   voiceAgeFromCreative,
   voiceSexFromCreative,
   type Agent,
@@ -64,8 +66,9 @@ export const scriptAgent: Agent<ScriptInput, ScriptOutput> = {
     const lipSyncMode = usesLipSyncVideoProvider(renderProfile);
     const beatI2vMode = klingMode || lipSyncMode || usesBeatLayoutProvider(renderProfile);
     const plateCount = visualPlateCount(brief.visualAnchors);
-    const castPhotoCount = (brief.visualAnchors ?? []).filter((anchor) => !anchor.role || anchor.role === "anchor").length;
+    const castPhotoCount = (brief.visualAnchors ?? []).filter((anchor) => isCastVisualAnchor(anchor)).length;
     const hasCastPhotos = plateCount === 0 && castPhotoCount > 0;
+    const facesBankNote = facesBankCastInstruction(brief.selectedFaces ?? []);
     const layout = applyVisualPlateSceneCount(
       planSceneLayout(storySecondsForBrief(brief.durationSeconds), budget, costConfig),
       plateCount,
@@ -103,8 +106,9 @@ export const scriptAgent: Agent<ScriptInput, ScriptOutput> = {
         ? "NARRATION MUST be Yiddish (ייִדיש), not Modern Israeli Hebrew. Prefer Yiddish wording even when the brief summary drifted into Hebrew."
         : "",
       hasCastPhotos
-        ? `User uploaded ${castPhotoCount} CHARACTER PHOTO(s). Those people ARE the FACES of the cast — keep gender, age, hair, and identity from the photos. Location, weather, time of day, and wardrobe MUST follow the brief even if they differ from the photo. Do not copy the photo's background. Do not invent different faces.`
+        ? `CHARACTER PHOTO(s) (${castPhotoCount}) ARE the FACES of the cast — keep gender, age, hair, and identity from the photos. Location, weather, time of day, and wardrobe MUST follow the brief even if they differ from the photo. Do not copy the photo's background. Do not invent different faces.`
         : "",
+      facesBankNote,
       plateCount >= 2
         ? `User uploaded ${plateCount} location/B-roll stills. Treat them as a visual POOL — each still is a different place, product, or angle. Write ${sceneCount} distinct scenes so every still can appear. Do NOT collapse them into one locked location or one composite plate.`
         : "",

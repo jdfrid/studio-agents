@@ -90,7 +90,13 @@ export const CreativeOptionsSchema = z
         "product_demo",
         "testimonial"
       ])
-      .optional()
+      .optional(),
+    /** Faces bank: auto match, force off, or explicit pick. Default auto when omitted. */
+    faceMode: z.enum(["auto", "off", "explicit"]).optional(),
+    /** Explicit faces-bank id for cast A. */
+    faceId: z.string().min(2).max(80).optional(),
+    /** Optional second faces-bank id for cast B (couple / dialogue). */
+    faceIdB: z.string().min(2).max(80).optional()
   })
   .strict();
 
@@ -603,6 +609,16 @@ export const CREATIVE_FIELD_SECTIONS: CreativeFieldSection[] = [
     titleHe: "תמונות וויזואל",
     fields: [
       {
+        key: "faceMode",
+        labelHe: "מאגר פרצופים",
+        kind: "select",
+        options: [
+          { value: "auto", labelHe: "אוטומטי לפי התוכן", labelEn: "Automatic from the brief" },
+          { value: "off", labelHe: "בלי פרצוף מהמאגר", labelEn: "Do not use the faces bank" },
+          { value: "explicit", labelHe: "בחירה ידנית", labelEn: "Pick a face" }
+        ]
+      },
+      {
         key: "lighting",
         labelHe: "תאורה",
         kind: "select",
@@ -868,7 +884,10 @@ const FIELD_LABEL_EN: Record<keyof CreativeOptions, string> = {
   sideWatermark: "Side watermark",
   preferHeygenDub: "Lip sync (Kling Avatar)",
   lowerThirds: "Lower thirds",
-  filmTemplate: "Video structure"
+  filmTemplate: "Video structure",
+  faceMode: "Faces bank",
+  faceId: "Face",
+  faceIdB: "Second face"
 };
 
 /** Shared option translations. Keyed by the existing Hebrew display label/value. */

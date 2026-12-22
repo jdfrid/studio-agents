@@ -54,7 +54,7 @@ import {
   updateCreativeField,
   updateCreativeOption
 } from "@studio/infra-prisma";
-import { checkGeminiCapabilities, ContentModerationError, geminiModels, geminiSynthesizeSpeech, gcsClient } from "@studio/providers";
+import { checkGeminiCapabilities, ContentModerationError, findLoadedFace, geminiModels, geminiSynthesizeSpeech, gcsClient, loadFacesBank, readFaceImage } from "@studio/providers";
 import {
   buildProductionCostConfig,
   estimateRunCost,
@@ -262,6 +262,46 @@ export async function registerRoutes(app: FastifyInstance) {
   app.get("/config/creative-catalog", async (request) => {
     const { locale } = z.object({ locale: z.enum(["he", "en"]).default("en") }).parse(request.query);
     return { locale, fields: await getCreativeCatalog(locale) };
+  });
+
+  app.get("/config/faces-bank", async () => {
+    const bank = loadFacesBank();
+    return {
+      dir: "assets/faces-bank",
+      imageConstraints: bank.manifest.imageConstraints,
+      faces: bank.faces
+        .filter((face) => face.available)
+        .map((face) => ({
+          id: face.id,
+          ageGroup: face.ageGroup,
+          gender: face.gender,
+          ethnicity: face.ethnicity,
+          religion: face.religion,
+          style: face.style,
+          tags: face.tags,
+          labelHe: face.labelHe,
+          labelEn: face.labelEn,
+          mimeType: face.mimeType,
+          imageUrl: `/config/faces-bank/${encodeURIComponent(face.id)}/image`
+        }))
+    };
+  });
+
+  app.get("/config/faces-bank/:id/image", async (request, reply) => {
+    const { id } = z.object({ id: z.string().min(2).max(80) }).parse(request.params);
+    const face = findLoadedFace(id);
+    if (!face?.available) {
+      reply.code(404);
+      return { error: "face_not_found" };
+    }
+    const image = readFaceImage(face);
+    if (!image) {
+      reply.code(404);
+      return { error: "face_not_found" };
+    }
+    reply.header("content-type", image.mimeType);
+    reply.header("cache-control", "public, max-age=3600");
+    return reply.send(image.body);
   });
 
   // Browser ping uses GET — real webhooks are POST with signature.

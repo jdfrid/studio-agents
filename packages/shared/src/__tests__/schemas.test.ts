@@ -43,7 +43,9 @@ describe("Brief schemas", () => {
       ],
       creative: {
         filmTemplate: "social_explainer",
-        communicationStyle: "הסברתי"
+        communicationStyle: "הסברתי",
+        faceMode: "explicit",
+        faceId: "elderly-woman-white-01"
       }
     });
     expect(parsed.attachments[0]?.role).toBe("reference_video");
