@@ -28,6 +28,7 @@ export * from "./standardVideoQuote.js";
 export * from "./creativeOptions.js";
 export * from "./filmStyleLibrary.js";
 export * from "./voiceCatalog.js";
+export * from "./facesBank.js";
 export * from "./contentLanguage.js";
 export * from "./costLedger.js";
 export * from "./runsLog.js";

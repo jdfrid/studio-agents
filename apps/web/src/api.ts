@@ -7,6 +7,10 @@ function apiUrl(path: string): string {
   return `${apiBase}${path}`;
 }
 
+export function apiHref(path: string): string {
+  return apiUrl(path);
+}
+
 /** Route storage.googleapis.com links through our domain; some filtered networks block GCS media. */
 export function mediaUrl(url: string): string;
 export function mediaUrl(url: string | null): string | null;

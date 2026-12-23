@@ -33,7 +33,8 @@
     "hetzner:up": "docker compose -f infra/hetzner/docker-compose.yml --env-file infra/hetzner/.env up -d --build",
     "hetzner:down": "docker compose -f infra/hetzner/docker-compose.yml --env-file infra/hetzner/.env down",
     "hetzner:logs": "docker compose -f infra/hetzner/docker-compose.yml --env-file infra/hetzner/.env logs -f",
-    "balance:check": "pnpm --filter @studio/worker balance:check"
+    "balance:check": "pnpm --filter @studio/worker balance:check",
+    "faces:ingest": "node scripts/ingest-faces-bank.mjs"
   },
   "devDependencies": {
     "@resvg/resvg-js": "^2.6.2",

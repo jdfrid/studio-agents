@@ -84,4 +84,23 @@ describe("remixFormFromBrief", () => {
     expect(form.platform).toBe("tiktok");
     expect(form.keptAttachments[0]?.gcsPath).toBe("runs/a/chef.jpg");
   });
+
+  it("does not remix faces-bank anchors back as user uploads", () => {
+    const brief = BriefInputSchema.parse({
+      title: "Grandma",
+      sourceText: "A grandmother story",
+      attachments: []
+    });
+    const form = remixFormFromBrief(brief, {
+      visualAnchors: [
+        {
+          name: "elderly-woman-white-01.jpg",
+          gcsPath: "runs/a/elderly-woman-white-01.jpg",
+          mimeType: "image/jpeg",
+          role: "faces_bank"
+        }
+      ]
+    });
+    expect(form.keptAttachments).toEqual([]);
+  });
 });

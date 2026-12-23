@@ -14,6 +14,8 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json tsconfig
 COPY apps ./apps
 COPY packages ./packages
 COPY infra/prisma ./infra/prisma
+COPY assets ./assets
+COPY scripts ./scripts
 
 RUN pnpm install --no-frozen-lockfile
 RUN pnpm run render:build && pnpm run render:build:web && pnpm --filter @studio/admin build

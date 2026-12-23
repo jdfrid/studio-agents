@@ -210,6 +210,9 @@ describe("visualPlateCount", () => {
   it("treats scene stills as plates", () => {
     expect(visualPlateCount([{ role: "scene" }, { role: "scene" }, { role: "scene" }])).toBe(3);
   });
+  it("does not treat faces-bank portraits as a location plate pool", () => {
+    expect(visualPlateCount([{ role: "faces_bank" }, { role: "faces_bank" }])).toBe(0);
+  });
 });
 
 describe("applyVisualPlateSceneCount", () => {

@@ -1,4 +1,5 @@
 import { geminiCompleteJson, llmCompleteJson } from "@studio/providers";
+import { briefHasCastPhotos, planFacesBankForBrief, saveFacesBankAnchors } from "./facesBankAttach.js";
 import {
   BriefInputSchema,
   BriefOutputSchema,
@@ -61,7 +62,9 @@ export const briefAgent: Agent<BriefInput, BriefOutput> = {
       (a) => a.role === "anchor" || a.role === "scene" || a.role === "product"
     );
     const earlyPlateCount = visualPlateCount(attachmentPlates);
-    const hasCastPhotos = earlyPlateCount === 0 && attachmentPlates.some((a) => a.role === "anchor" || a.role === "scene");
+    const hasUserCastPhotos = earlyPlateCount === 0 && attachmentPlates.some((a) => a.role === "anchor" || a.role === "scene");
+    const facesBankPlan = planFacesBankForBrief({ brief: input, creative });
+    const hasCastPhotos = hasUserCastPhotos || facesBankPlan.selection.faces.length > 0;
     const presenterSex = resolvePresenterSex({
       creative,
       language: contentLang,
@@ -84,6 +87,7 @@ export const briefAgent: Agent<BriefInput, BriefOutput> = {
       earlyPlateCount >= 2
         ? "If attachments include product/scene stills or many unassigned photos, treat them as a location/B-roll POOL the engine will place across scenes — not one person's face lock."
         : "If attachments include role=anchor images, treat them as mandatory visual references for cast and/or setting/background — describe matching looks in visualDirection.",
+      facesBankPlan.instruction,
       "If referenceVideoAnalysis is present, use only its reusable production language (style, pacing, camera, captions and story structure). Never copy its brand, characters, wording, logos or exact scenes.",
       userFacingLanguageInstruction(contentLang),
       `Set the JSON "language" field to "${contentLang}".`
@@ -439,13 +443,46 @@ export const briefAgent: Agent<BriefInput, BriefOutput> = {
       resolvedLanguage === "he" || resolvedLanguage === "yi"
         ? "הוראות משתמש (חובה לכבד)"
         : "User instructions (MUST follow)";
+    if (facesBankPlan.selection.faces.length) {
+      const bankAnchors = await saveFacesBankAnchors({
+        faces: facesBankPlan.selection.faces,
+        save: async (face, body, mimeType) => {
+          const saved = await ctx.artifacts.save({
+            runId: ctx.runId,
+            stage: "brief",
+            kind: "scene_image_source",
+            body,
+            mimeType,
+            filename: `${face.id}.jpg`,
+            metadata: { role: "faces_bank", faceId: face.id, source: "faces_bank" }
+          });
+          return { gcsPath: saved.gcsPath, mimeType };
+        }
+      });
+      visualAnchors.push(...bankAnchors);
+      if (bankAnchors.length !== facesBankPlan.selection.faces.length) {
+        const attachedIds = new Set(bankAnchors.map((anchor) => anchor.name.replace(/\.(jpg|png|webp)$/i, "")));
+        facesBankPlan.selection.faces = facesBankPlan.selection.faces.filter((face) => attachedIds.has(face.id));
+      }
+      await ctx.log.log("brief_faces_bank", "Selected faces from the faces bank", {
+        reason: facesBankPlan.selection.reason,
+        faceIds: facesBankPlan.selection.faces.map((face) => face.id),
+        attached: bankAnchors.length
+      });
+    } else {
+      await ctx.log.log("brief_faces_bank_skip", "Faces bank not applied", {
+        reason: facesBankPlan.selection.reason,
+        catalogSize: facesBankPlan.catalogSize
+      });
+    }
+
     const plateCount = visualPlateCount(visualAnchors);
-    const castCount = visualAnchors.filter((a) => !a.role || a.role === "anchor").length;
+    const castCount = visualAnchors.filter((a) => briefHasCastPhotos([a])).length;
     const anchorNote =
       plateCount >= 2
         ? `User uploaded ${plateCount} location/product stills. These are a visual POOL — place each still as a distinct beat (rooms, facilities, product shots). Do NOT treat them as one person's face lock. Do NOT force all scenes into the same location.`
         : castCount > 0
-          ? `User uploaded ${castCount} character photo(s) — those people ARE the cast; preserve their faces in every scene.`
+          ? `Cast photos (${castCount}) define the on-screen people — preserve those faces in every scene.`
           : "";
     const referenceDirectionBlock = referenceVideoAnalysis
       ? [
@@ -545,7 +582,18 @@ export const briefAgent: Agent<BriefInput, BriefOutput> = {
       referenceVideoAnalysis,
       branding: brandingOut,
       ttsVoiceName: geminiVoiceNameFromCreative(creative) ?? null,
-      ...(creative ? { creative } : {})
+      ...(creative ? { creative } : {}),
+      selectedFaces: facesBankPlan.selection.faces.map((face) => ({
+        id: face.id,
+        labelHe: face.labelHe,
+        labelEn: face.labelEn,
+        ageGroup: face.ageGroup,
+        gender: face.gender,
+        ethnicity: face.ethnicity,
+        religion: face.religion,
+        style: face.style,
+        reason: facesBankPlan.selection.reason
+      }))
     };
 
     await ctx.artifacts.save({
